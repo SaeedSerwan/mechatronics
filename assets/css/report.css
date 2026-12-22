@@ -8,3 +8,4 @@ table { border-collapse: collapse; } .who { width: 100%; } .who td, .who th { te
 svg.sch { width: 100%; max-height: 88mm; } .plot { width: 100%; } .read { font-size: 8.5pt; } .read td, .read th { padding: 2px 9px 2px 0; text-align: left; white-space: nowrap; font-weight: 400; } .read th i { display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; } .tables { display: flex; gap: 40px; } caption { text-align: left; font-weight: 600; }
 * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 pre { font: 8.5pt/1.45 Consolas, monospace; white-space: pre-wrap; border-left: 3px solid #d9d9dd; padding-left: 10px; margin: 0; } i { font-style: normal; } i.kw { font-weight: 700; } i.cm { color: #6d6d73; }
+.who th { white-space: nowrap; }

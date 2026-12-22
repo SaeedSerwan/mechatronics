@@ -9,7 +9,7 @@
   CB.SketchError = SketchError;
 
   /* ----------------------------------------------------------- tokens */
-  const LIBS = ['Servo.h', 'Arduino.h', 'math.h', 'stdlib.h'];
+  const LIBS = ['Servo.h', 'LiquidCrystal.h', 'Arduino.h', 'math.h', 'stdlib.h'];
   function lex(src) {
     const out = [], defs = Object.create(null); let i = 0, line = 1, bol = true; const n = src.length;
     const push = (k, v, extra) => out.push(Object.assign({ k, v, line }, extra));
@@ -20,7 +20,7 @@
       if (src.startsWith('/*', i)) { const j = src.indexOf('*/', i + 2); if (j < 0) throw new SketchError('This comment is never closed. Add */', line); line += src.slice(i, j).split('\n').length - 1; i = j + 2; continue; }
       if (c === '#' && bol) {
         let j = src.indexOf('\n', i); if (j < 0) j = n; const t = src.slice(i, j).replace(/\/\/.*$/, '').trim(); let m;
-        if ((m = t.match(/^#\s*include\s*[<"]([^>"]+)[>"]/))) { if (!LIBS.includes(m[1])) throw new SketchError(`The library ${m[1]} is not available here. Servo.h is.`, line); }
+        if ((m = t.match(/^#\s*include\s*[<"]([^>"]+)[>"]/))) { if (!LIBS.includes(m[1])) throw new SketchError(`The library ${m[1]} is not available here. Servo.h and LiquidCrystal.h are.`, line); }
         else if ((m = t.match(/^#\s*define\s+([A-Za-z_]\w*)(\()?\s*(.*)$/))) { if (m[2]) throw new SketchError('#define with parameters is not supported. Write a function instead.', line); const l = line; defs[m[1]] = m[3] ? lex(m[3]).toks.map(q => Object.assign(q, { line: l })) : []; }
         else throw new SketchError(`"${t.split(/\s/)[0]}" is not supported. #define and #include are.`, line);
         i = j; continue;
@@ -44,10 +44,10 @@
   }
 
   /* ------------------------------------------------------------ types
-   * v void, b bool, c char, y byte, i int, u unsigned int, l long, U unsigned long, f float, s text, S Servo; {a: type, n: length} array */
+   * v void, b bool, c char, y byte, i int, u unsigned int, l long, U unsigned long, f float, s text, S Servo, D display; {a: type, n: length} array */
   const table = o => Object.assign(Object.create(null), o);      // no inherited names such as constructor
-  const TW = table({ void: 'v', bool: 'b', boolean: 'b', char: 'c', byte: 'y', word: 'u', int: 'i', short: 'i', long: 'l', float: 'f', double: 'f', unsigned: 'u', signed: 'i', String: 's', Servo: 'S', uint8_t: 'y', int8_t: 'c', uint16_t: 'u', int16_t: 'i', uint32_t: 'U', int32_t: 'l', size_t: 'u' });
-  const SIZE = { b: 1, c: 1, y: 1, i: 2, u: 2, l: 4, U: 4, f: 4, s: 6 }, NAME = { v: 'void', b: 'bool', c: 'char', y: 'byte', i: 'int', u: 'unsigned int', l: 'long', U: 'unsigned long', f: 'float', s: 'text', S: 'Servo' };
+  const TW = table({ void: 'v', bool: 'b', boolean: 'b', char: 'c', byte: 'y', word: 'u', int: 'i', short: 'i', long: 'l', float: 'f', double: 'f', unsigned: 'u', signed: 'i', String: 's', Servo: 'S', LiquidCrystal: 'D', uint8_t: 'y', int8_t: 'c', uint16_t: 'u', int16_t: 'i', uint32_t: 'U', int32_t: 'l', size_t: 'u' });
+  const SIZE = { b: 1, c: 1, y: 1, i: 2, u: 2, l: 4, U: 4, f: 4, s: 6 }, NAME = { v: 'void', b: 'bool', c: 'char', y: 'byte', i: 'int', u: 'unsigned int', l: 'long', U: 'unsigned long', f: 'float', s: 'text', S: 'Servo', D: 'LiquidCrystal' };
   const QUAL = ['const', 'static', 'volatile', 'constexpr', 'extern', 'inline'], NO = ['struct', 'class', 'typedef', 'enum', 'template', 'new', 'delete', 'goto', 'union', 'namespace', 'using', 'auto', 'try', 'throw'];
   const isNum = t => typeof t === 'string' && 'bcyiulUf'.includes(t), prom = t => 'bcy'.includes(t) ? 'i' : t, common = (a, b) => { a = prom(a); b = prom(b); for (const k of 'fUlu') if (a === k || b === k) return k; return 'i'; };
   const wrap = (js, t) => ({ i: `(${js}<<16>>16)`, u: `(${js}&65535)`, l: `(${js}|0)`, U: `(${js}>>>0)`, y: `(${js}&255)`, c: `(${js}<<24>>24)`, b: `(${js}?1:0)`, f: `Math.fround(${js})` }[t]);
@@ -131,12 +131,16 @@
       const a = args();
       if (e.t === 's') { const q = STR[n]; if (!q) bad(`Text has no function .${n}().`, line); if (a.length > q[0].length || a.length < (q[2] || q[0].length)) bad(`.${n}() needs ${vals(q[0].length)}.`, line); if (q[1] === 'v') { if (!e.lv) bad(`.${n}() needs a variable.`, line); return { js: `(${e.lv}=m.s_${n}(${e.lv}))`, t: 'v' }; } return { js: `m.s_${n}(${[e.js, ...a.map((x, i) => conv(x, q[0][i], line))].join(',')})`, t: q[1] }; }
       if (e.t === 'S') { uses.add('Servo'); const q = table({ attach: ['iii', 'i', 1], write: ['i', 'v'], writeMicroseconds: ['i', 'v'], read: ['', 'i'], detach: ['', 'v'], attached: ['', 'b'] })[n]; if (!q) bad(`Servo has no function .${n}().`, line); if (a.length > q[0].length || a.length < (q[2] || q[0].length)) bad(`.${n}() needs ${vals(q[2] || q[0].length)}.`, line); return { js: `${e.js}.${n}(${a.map((x, i) => conv(x, q[0][i], line)).join(',')})`, t: q[1] }; }
+      if (e.t === 'D') {
+        uses.add('LiquidCrystal'); if (n === 'print' || n === 'write') { if (a.length < 1 || a.length > 2) bad(`.${n}() needs something to show.`, line); if (typeof a[0].t !== 'string' || a[0].t === 'v') bad(`This cannot be shown on the display.`, line); return { js: `(yield* ${e.js}.text(${n === 'write' && a[0].t !== 's' ? `String.fromCharCode(${num(a[0], line).js}&255)` : `m.str(${a[0].js},"${a[0].t}"${a[1] ? ',' + num(a[1], line).js : ''})`}))`, t: 'v' }; }
+        const q = table({ begin: 'iii', setCursor: 'ii', clear: '', home: '', display: '', noDisplay: '', cursor: '', noCursor: '', blink: '', noBlink: '', scrollDisplayLeft: '', scrollDisplayRight: '' })[n], min = n === 'begin' ? 2 : q && q.length; if (q === undefined) bad(`LiquidCrystal has no function .${n}() here.`, line); if (a.length > q.length || a.length < min) bad(`.${n}() needs ${vals(min)}.`, line); return { js: `(yield* ${e.js}.${n}(${a.map((x, i) => conv(x, q[i], line)).join(',')}))`, t: 'v' };
+      }
       bad(`.${n}() cannot be used on ${typeof e.t === 'string' ? NAME[e.t] : 'an array'}.`, line);
     }
     function serial(line) {
-      eat('.'); const n = name(); const a = args(); uses.add('Serial'); if (n === 'begin') return { js: `m.begin(${a[0] ? num(a[0], line).js : 0})`, t: 'v' }; if (n === 'end' || n === 'flush' || n === 'setTimeout') return { js: '0', t: 'v' };
-      if (n === 'available') return { js: '0', t: 'i' }; if (n === 'read' || n === 'peek') return { js: '-1', t: 'i' }; if (n === 'print' || n === 'println' || n === 'write') { if (!a.length && n !== 'println') bad(`Serial.${n}() needs something to print.`, line); if (a[0] && typeof a[0].t !== 'string') bad('An array cannot be printed. Print its elements one by one.', line); if (a[0] && a[0].t === 'v') bad('This function does not return a value.', line); const s = a[0] ? (n === 'write' && a[0].t !== 's' ? `String.fromCharCode(${a[0].js})` : `m.str(${a[0].js},"${a[0].t}"${a[1] ? ',' + num(a[1], line).js : ''})`) : '""'; return { js: `m.print(${s}${n === 'println' ? '+"\\n"' : ''})`, t: 'v' }; }
-      bad(`Serial.${n}() is not available. begin, print and println are.`, line);
+      eat('.'); const n = name(); const a = args(); uses.add('Serial'); if (n === 'begin') return { js: `m.begin(${a[0] ? num(a[0], line).js : 0})`, t: 'v' }; if (n === 'end' || n === 'flush') return { js: '0', t: 'v' }; if (n === 'setTimeout') return { js: `m.setTimeout(${a[0] ? num(a[0], line).js : 1000})`, t: 'v' };
+      if (n === 'available' || n === 'read' || n === 'peek') return { js: `m.rx_${n}()`, t: 'i' }; if (n === 'parseInt' || n === 'parseFloat') return { js: `(yield* m.rx_num(${n === 'parseInt' ? 0 : 1}))`, t: n === 'parseInt' ? 'l' : 'f' }; if (n === 'readString') return { js: '(yield* m.rx_str(-1))', t: 's' }; if (n === 'readStringUntil') { if (a.length !== 1) bad("Serial.readStringUntil() needs 1 value, for example '\\n'.", line); return { js: `(yield* m.rx_str(${num(a[0], line).js}))`, t: 's' }; } if (n === 'print' || n === 'println' || n === 'write') { if (!a.length && n !== 'println') bad(`Serial.${n}() needs something to print.`, line); if (a[0] && typeof a[0].t !== 'string') bad('An array cannot be printed. Print its elements one by one.', line); if (a[0] && a[0].t === 'v') bad('This function does not return a value.', line); const s = a[0] ? (n === 'write' && a[0].t !== 's' ? `String.fromCharCode(${a[0].js})` : `m.str(${a[0].js},"${a[0].t}"${a[1] ? ',' + num(a[1], line).js : ''})`) : '""'; return { js: `m.print(${s}${n === 'println' ? '+"\\n"' : ''})`, t: 'v' }; }
+      bad(`Serial.${n}() is not available here. The guide lists the functions you can use.`, line);
     }
     function primary() {
       const a = at(), line = a.line; if (a.k === 'num') { p++; return { js: String(a.v), t: a.t }; } if (a.k === 'str') { let s = ''; while (at().k === 'str') { s += at().v; p++; } return { js: JSON.stringify(s).replace(/\u2028|\u2029/g, ' '), t: 's' }; }
@@ -155,11 +159,11 @@
         const f = F[n]; if (!f) { look(n, line); } uses.add(n); if (r.length > f.a.length || r.length < (f.min || f.a.length)) bad(`${n}() needs ${f.min ? f.min + ' or ' : ''}${vals(f.a.length)}, but it gets ${r.length}.`, line); const c = r.map((x, i) => conv(x, f.a[i], line)).join(','); return { js: f.g ? `(yield* m.${n}(${c}))` : `m.${n}(${c})`, t: f.r };
       }
       if (!scope[a.v]) { if (CONST[a.v] !== undefined) return { js: String(CONST[a.v]), t: a.v === 'true' || a.v === 'false' ? 'b' : 'i', con: a.v }; if (a.v === 'PI') return { js: String(Math.PI), t: 'f', con: a.v }; if (a.v === 'TWO_PI') return { js: String(2 * Math.PI), t: 'f', con: a.v }; if (a.v === 'NAN') return { js: 'NaN', t: 'f' }; }
-      const s = look(a.v, line); return s.k ? { js: s.js, t: s.t, con: a.v } : { js: s.js, t: s.t, lv: typeof s.t === 'string' && s.t !== 'S' ? s.js : null };
+      const s = look(a.v, line); return s.k ? { js: s.js, t: s.t, con: a.v } : { js: s.js, t: s.t, lv: typeof s.t === 'string' && s.t !== 'S' && s.t !== 'D' ? s.js : null };
     }
 
     /* ------------------------------------------------------ statements */
-    const zero = t => t === 's' ? '""' : t === 'S' ? 'm.servo()' : '0';
+    const zero = t => t === 's' ? '""' : t === 'S' ? 'm.servo()' : t === 'D' ? 'null' : '0';
     function list(t, dims, line) {                          // { … } of an array
       eat('{'); const r = []; while (!is('}')) { r.push(dims.length > 1 ? list(t, dims.slice(1), line) : conv(expr(), t, line)); if (!opt(',')) break; } eat('}'); const n = dims[0]; if (n !== null && r.length > n) bad(`The list has ${r.length} values, but the array has room for ${n}.`, line); if (n === null) dims[0] = r.length; const el = dims.length > 1 ? `m.arr([${dims.slice(1).join(',')}],${zero(t)})` : zero(t); while (r.length < dims[0]) r.push(el); return `[${r.join(',')}]`;
     }
@@ -168,7 +172,8 @@
       do {
         if (is('*') || is('&')) bad(t === 'c' ? 'Use String instead of char*.' : 'Pointers and references are not supported.'); const n = name(); let ty = t, init = null; const dims = [];
         while (opt('[')) { if (is(']')) dims.push(null); else { const e = expr(); let v; if (!/^[-\d+*/()|<>&\s.a-zA-Z,"]*$/.test(e.js)) bad('The size of an array must be a fixed number.', line); const c = Object.values(consts).length ? e.js.replace(/\$\w+/g, z => consts[z] !== undefined ? consts[z] : z) : e.js; v = fixed(c); if (!(v > 0 && v <= 2000)) bad('The size of an array must be a fixed number from 1 to 2000.', line); dims.push(v); } eat(']'); }
-        if (dims.length) { if (dims.length > 2) bad('Arrays can have at most two dimensions.', line); if (t === 'c' && dims.length === 1 && is('=') && at(1).k === 'str') { p++; init = expr().js; ty = 's'; } else { if (opt('=')) init = list(t, dims, line); if (dims.includes(null)) bad('Give the array a size or a list of values.', line); if (!init) init = `m.arr([${dims.join(',')}],${zero(t)})`; ty = dims.length > 1 ? { a: { a: t } } : { a: t }; } }
+        if (dims.length) { if (t === 'D') bad('An array of displays is not supported.', line); if (dims.length > 2) bad('Arrays can have at most two dimensions.', line); if (t === 'c' && dims.length === 1 && is('=') && at(1).k === 'str') { p++; init = expr().js; ty = 's'; } else { if (opt('=')) init = list(t, dims, line); if (dims.includes(null)) bad('Give the array a size or a list of values.', line); if (!init) init = `m.arr([${dims.join(',')}],${zero(t)})`; ty = dims.length > 1 ? { a: { a: t } } : { a: t }; } }
+        else if (t === 'D') { if (!is('(')) bad('LiquidCrystal needs its pins, for example LiquidCrystal lcd(12, 11, 5, 4, 3, 2);', line); const r = args(); if (r.length !== 6) bad(`LiquidCrystal needs 6 pins (RS, E, D4, D5, D6, D7), but it gets ${r.length}.`, line); init = `m.lcd(${r.map(x => conv(num(x, line), 'i', line)).join(',')})`; }
         else if (opt('=')) { if (t === 'S') bad('A Servo cannot be assigned.', line); init = conv(expr(), t, line); } else if (is('(') && t !== 'S') { p++; init = conv(expr(), t, line); eat(')'); } else init = zero(t);
         const js = q.static && !glob ? `Z${statics.length}` : '$' + n + (glob ? '' : '_' + ++uid); declare(n, ty, q, js); if (q.const && /^-?[\d.]+$/.test(init)) consts[js] = init;
         if (q.static && !glob) statics.push(`let ${js}=${init};`); else out += `let ${js}=${init};`;
@@ -217,7 +222,7 @@
    * terminals: 0 = 5V, 1 = GND, 2..7 = A0..A5, 8..19 = D2..D13 */
   const term = n => n >= 14 && n <= 19 ? n - 12 : n >= 2 && n <= 13 ? n + 6 : -1;
   class Board {
-    constructor(prog, slack) { this.prog = prog; this.slack = slack; this.now = 0; this.t = 0; this.lim = slack; this.wake = 0; this.poll = false; this.pins = Array.from({ length: 20 }, () => ({ mode: 0, lv: 0, gen: null })); this.log = []; this.chars = 0; this.levels = 0; this.isr = {}; this.queue = []; this.depth = 0; this.seed = 1; this.changed = false; this.tc = -1; this.volt = () => 0; this.read = new Set(); this.wrote = new Set(); this.gen = prog.make(this); }
+    constructor(prog, slack) { this.prog = prog; this.slack = slack; this.now = 0; this.t = 0; this.lim = slack; this.wake = 0; this.poll = false; this.pins = Array.from({ length: 20 }, () => ({ mode: 0, lv: 0, gen: null })); this.log = []; this.chars = 0; this.levels = 0; this.isr = {}; this.queue = []; this.depth = 0; this.seed = 1; this.changed = false; this.tc = -1; this.volt = () => 0; this.read = new Set(); this.wrote = new Set(); this.rx = []; this.ri = 0; this.tmo = 1; this.gen = prog.make(this); }
     err(msg, line) { throw new SketchError(msg, line || this.ln); }
     deep() { this.err('The functions call each other without end.'); }
     pin(n) { const k = term(n); if (k < 0) this.err(n === 0 || n === 1 ? 'Pins 0 and 1 are reserved for Serial. Use pins 2 to 13.' : `There is no pin ${n}. Use 2 to 13 or A0 to A5.`); return this.pins[k]; }
@@ -240,6 +245,25 @@
     digitalPinToInterrupt(n) { if (n !== 2 && n !== 3) this.err('On an Uno only pins 2 and 3 can trigger an interrupt.'); return n - 2; }
     attach(k, f, mode) { if (k !== 0 && k !== 1) this.err('Use digitalPinToInterrupt(2) or digitalPinToInterrupt(3).'); this.isr[k] = { f, mode }; this.read.add(k + 2); }
     detachInterrupt(k) { delete this.isr[k]; } interrupts() { this.off = false; } noInterrupts() { this.off = true; }
+    /* typed input. Characters arrive 1 ms apart */
+    typed(src) { for (const l of String(src || '').split('\n')) { const m = l.match(/^\s*([\d.]+)\|(.*)$/); if (m && isFinite(+m[1])) [...m[2] + '\n'].forEach((c, i) => this.rx.push({ t: +m[1] + i * 1e-3, c: c.charCodeAt(0) & 255 })); } this.rx.sort((a, b) => a.t - b.t); }
+    setTimeout(ms) { this.tmo = Math.max(0, ms) / 1000; }
+    rx_available() { this.now += 2e-6; let k = this.ri; while (this.serial && k < this.rx.length && this.rx[k].t <= this.now) k++; return k - this.ri; }
+    rx_peek() { return this.rx_available() ? this.rx[this.ri].c : -1; } rx_read() { return this.rx_available() ? this.rx[this.ri++].c : -1; }
+    *rx_wait() { const q = this.rx[this.ri], end = this.now + this.tmo, ok = this.serial && q && q.t <= end; this.now = Math.max(this.now, ok ? q.t : end); while (this.t < this.now - 1e-9) yield; return ok ? q.c : -1; }
+    *rx_num(fl) { let s = ''; for (;;) { const c = yield* this.rx_wait(); if (c < 0) break; const k = String.fromCharCode(c); if (/\d/.test(k) || (k === '-' && !s) || (fl && k === '.' && !s.includes('.'))) { s += k; this.ri++; } else if (!s || s === '-') { s = ''; this.ri++; } else break; } return fl ? parseFloat(s) || 0 : parseInt(s, 10) | 0; }
+    *rx_str(end) { let s = ''; for (;;) { const c = yield* this.rx_wait(); if (c < 0) break; this.ri++; if (c === end) break; s += String.fromCharCode(c); } return s; }
+    /* HD44780 display on six pins. The library only switches pins; the display part reads them */
+    lcd(rs, en, ...d) {
+      const m = this; let mode = 0x0c; [rs, en, ...d].forEach(n => m.pin(n)); const put = (n, v) => m.set(m.pin(n), v, null);
+      const nib = function* (r, v) { m.now = Math.max(m.now, m.t); while (m.t < m.now - 1e-9) yield; put(rs, r); d.forEach((n, i) => put(n, v >> i & 1)); put(en, 1); yield* m.delayMicroseconds(2); put(en, 0); yield* m.delayMicroseconds(40); };
+      const byte = function* (r, v) { yield* nib(r, v >> 4); yield* nib(r, v & 15); }, cmd = v => byte(0, v), set = function* (b, on) { mode = on ? mode | b : mode & ~b; yield* cmd(mode); };
+      return {
+        *begin() { for (const n of [rs, en, ...d]) { m.pinMode(n, 1); m.wrote.add(n); put(n, 0); } yield* m.delay(50); for (const v of [3, 3, 3, 2]) { yield* nib(0, v); yield* m.delayMicroseconds(4500); } yield* cmd(0x28); yield* cmd(mode); yield* cmd(1); yield* m.delayMicroseconds(1600); yield* cmd(6); },
+        *text(s) { for (const c of s) yield* byte(1, c.charCodeAt(0) & 255); }, *setCursor(c, r) { yield* cmd(0x80 | (r ? 0x40 : 0) + (c & 63)); }, *clear() { yield* cmd(1); yield* m.delayMicroseconds(1600); }, *home() { yield* cmd(2); yield* m.delayMicroseconds(1600); },
+        display: () => set(4, 1), noDisplay: () => set(4, 0), cursor: () => set(2, 1), noCursor: () => set(2, 0), blink: () => set(1, 1), noBlink: () => set(1, 0), scrollDisplayLeft: () => cmd(0x18), scrollDisplayRight: () => cmd(0x1c),
+      };
+    }
     begin() { this.serial = true; } print(s) { this.now += 20e-6; if (!this.serial) this.noBegin = true; if (this.chars < 200000) { this.chars += s.length + 8; this.log.push([this.now, s]); } }
     str(v, t, d) { if (t === 's') return v; if (t === 'c') return d === undefined ? String.fromCharCode(v & 255) : String(v); if (t === 'f') { if (isNaN(v)) return 'nan'; if (!isFinite(v)) return 'inf'; return v.toFixed(d === undefined ? 2 : Math.max(0, Math.min(8, d))); } return d && d !== 10 ? (v >>> 0).toString(Math.max(2, Math.min(36, d))).toUpperCase() : String(v); }
     div(a, b, l) { if (b === 0) this.err('Division by zero.', l); return Math.trunc(a / b); } mod(a, b, l) { if (b === 0) this.err('Division by zero.', l); return a % b; }
@@ -261,6 +285,8 @@
     }
   }
   CB.Board = Board; CB.unoTerm = term;
+  /** what a display shows at time t */
+  CB.lcdAt = (log, t) => { let lo = 0, hi = (log || []).length; while (lo < hi) { const m = (lo + hi) >> 1; if (log[m].t <= t + 1e-9) lo = m + 1; else hi = m; } return lo ? log[lo - 1] : null; };
 
   const M = CB.models;
   M.UNO = { pins: 20, d: 0, stamp(s, e) {
@@ -269,7 +295,7 @@
   }, event(s, e) { const b = e.board; let m = 0; if (!b) return 0; for (let k = 2; k < 20; k++) if (b.pins[k].mode !== 1) { const v = s.v(e, k) - s.v(e, 1); if (v > (e.d >> k & 1 ? 2 : 3)) m |= 1 << k; } return m; },
   commit(s, e, old) { const b = e.board; if (!b) return; b.levels = e.d; for (const k of [0, 1]) { const q = 1 << (8 + k); if ((old ^ e.d) & q && b.pins[8 + k].mode !== 1 && b.isr[k]) b.queue.push([k, e.d & q ? 1 : 0]); } },
   edge: (p, t, e) => e.board ? e.board.next(t) : Infinity,
-  boot(s, e, dt) { e.board = new Board(CB.compileSketch(e.p.code), Math.min(dt / 2, 2e-4)); }, tick(s, e, t) { e.board.volt = k => s.v(e, k) - s.v(e, 1); try { return e.board.tick(t); } catch (x) { if (x instanceof SketchError || x instanceof CB.CircuitError) { x.ids = [e.id]; x.sketch = e.id; throw x; } throw x; } } };
+  boot(s, e, dt) { e.board = new Board(CB.compileSketch(e.p.code), Math.min(dt / 2, 2e-4)); e.board.typed(e.p.rx); }, tick(s, e, t) { e.board.volt = k => s.v(e, k) - s.v(e, 1); try { return e.board.tick(t); } catch (x) { if (x instanceof SketchError || x instanceof CB.CircuitError) { x.ids = [e.id]; x.sketch = e.id; throw x; } throw x; } } };
   function g(s, e, k, y, v) { s.A(e, k, k, y); s.A(e, 1, 1, y); s.A(e, k, 1, -y); s.A(e, 1, k, -y); if (v) { s.B(e, k, y * v); s.B(e, 1, -y * v); } }
   function G(s, e, k, y) { g(s, e, k, y, 5); }
 
@@ -277,5 +303,16 @@
   M.SONAR = { pins: 4, d: 0, stamp(s, e) { g4(s, e, 0, 1e-3, 0); g4(s, e, 1, 1e-6, 0); const on = e.up && s.ts >= e.up && s.ts < e.dn; g4(s, e, 2, 0.01, on ? 5 : 0); },
     event(s, e) { return s.v(e, 1) - s.v(e, 3) > (e.d ? 2 : 3) ? 1 : 0; }, commit(s, e) { if (e.d) e.t0 = s.t; else if (e.t0 !== undefined && s.mode === 'tran' && s.v(e, 0) - s.v(e, 3) > 4 && !(e.dn > s.t)) { if (s.t - e.t0 >= 7e-6) { e.up = s.t + 450e-6; e.dn = e.up + (e.p.cm > 400 || e.p.cm < 2 ? 38e-3 : e.p.cm * 58.31e-6); } } },
     edge: (p, t, e) => e.up > t * (1 + 1e-9) ? e.up : e.dn > t * (1 + 1e-9) ? e.dn : Infinity };
+  /* 16x2 character display with an HD44780: GND, 5V, RS, E, D4..D7. It takes four bits at every falling edge of E */
+  const GLY = { 223: '°', 126: '→', 127: '←', 92: '¥', 228: 'µ', 244: 'Ω', 255: '█' };
+  M.LCD = { pins: 8, d: 0, stamp(s, e) { const f = (k, y) => { s.A(e, k, k, y); s.A(e, 0, 0, y); s.A(e, k, 0, -y); s.A(e, 0, k, -y); }; f(1, 1.5e-3); for (let k = 2; k < 8; k++) f(k, 1e-7); },
+    event(s, e) { return s.v(e, 3) - s.v(e, 0) > (e.d ? 2 : 2.8) ? 1 : 0; },
+    commit(s, e) {
+      if (s.mode !== 'tran') return; const L = e.lcd || (e.lcd = { log: [], ram: new Uint8Array(128).fill(32), ad: 0, on: 0, sh: 0, eight: true, hi: -1 }); if (e.d || s.v(e, 1) - s.v(e, 0) < 4) return;
+      let v = 0; for (let k = 0; k < 4; k++) if (s.v(e, 4 + k) - s.v(e, 0) > 2.4) v |= 1 << k; const rs = s.v(e, 2) - s.v(e, 0) > 2.4;
+      if (L.eight) { if (!rs && v === 2) L.eight = false; return; } if (L.hi < 0) { L.hi = v; return; } v |= L.hi << 4; L.hi = -1;
+      if (rs) { L.ram[L.ad] = v; L.ad = L.ad === 0x27 ? 0x40 : L.ad === 0x67 ? 0 : L.ad + 1 & 127; } else if (v & 128) L.ad = v & 127; else if (v & 64) return; else if (v & 32) return; else if (v & 16) { if (v & 8) L.sh = (L.sh + (v & 4 ? 39 : 1)) % 40; } else if (v & 8) L.on = v & 7; else if (v & 4) return; else if (v & 2) { L.ad = 0; L.sh = 0; } else if (v & 1) { L.ram.fill(32); L.ad = 0; L.sh = 0; }
+      const row = r => { let t = ''; for (let c = 0; c < 16; c++) { const k = L.ram[r + (c + L.sh) % 40]; t += GLY[k] || (k > 31 && k < 126 ? String.fromCharCode(k) : '?'); } return t; }; if (L.log.length < 40000) L.log.push({ t: s.t, on: L.on >> 2 & 1, a: row(0), b: row(64) });
+    } };
   function g4(s, e, k, y, v) { s.A(e, k, k, y); s.A(e, 3, 3, y); s.A(e, k, 3, -y); s.A(e, 3, k, -y); if (v) { s.B(e, k, y * v); s.B(e, 3, -y * v); } }
 })(typeof window !== 'undefined' ? window : globalThis);

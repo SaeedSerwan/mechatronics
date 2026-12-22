@@ -6,7 +6,7 @@
   /* pins that may stay open */
   const FREE = { MOTOR: [2, 3], T555: [4], RELAY: [3, 4], DFF: [2, 3], SRL: [2, 3], TFF: [2, 3], JK: [3, 4], CNT: [1, 2, 3, 4, 5], ADC: [1, 2, 3, 4], SPDT: [1, 2], ROT: [1, 2, 3, 4], UNO: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], DAC: [0, 1, 2, 3], SEG: [0, 1, 2, 3] };
   /* which pins are joined for direct current; 'g' = held by the part itself */
-  const PATH = { C: [], XFMR: [[0, 1], [2, 3]], POT: [[0, 1, 2]], NMOS: [[0, 2]], PMOS: [[0, 2]], NPN: [[0, 1, 2]], PNP: [[0, 1, 2]], NJF: [[0, 1, 2]], PJF: [[0, 1, 2]], BRIDGE: [[0, 1, 2, 3]], VCVS: [[2, 3]], VCCS: [[2, 3]], VSW: [[0, 1]], RELAY: [[0, 1], [2, 3, 4]], MOTOR: [[0, 1], [2, 'g'], [3, 'g']], STEP: [[0, 1], [2, 3]], V3: [[0, 1, 2, 3]], SPDT: [[0, 1, 2]], ROT: [[0, 1, 2, 3, 4]], T555: [[0, 2, 4, 6, 7]], REG: [[1, 2]], TLINE: [[0, 1]], OPS: [[2, 'g'], [3, 4]], UNO: [Array.from({ length: 20 }, (_, i) => i)], SONAR: [[0, 1, 2, 3]], SERVO: [[0, 1]] };
+  const PATH = { C: [], XFMR: [[0, 1], [2, 3]], POT: [[0, 1, 2]], NMOS: [[0, 2]], PMOS: [[0, 2]], NPN: [[0, 1, 2]], PNP: [[0, 1, 2]], NJF: [[0, 1, 2]], PJF: [[0, 1, 2]], BRIDGE: [[0, 1, 2, 3]], VCVS: [[2, 3]], VCCS: [[2, 3]], VSW: [[0, 1]], RELAY: [[0, 1], [2, 3, 4]], MOTOR: [[0, 1], [2, 'g'], [3, 'g']], STEP: [[0, 1], [2, 3]], V3: [[0, 1, 2, 3]], SPDT: [[0, 1, 2]], ROT: [[0, 1, 2, 3, 4]], T555: [[0, 2, 4, 6, 7]], REG: [[1, 2]], TLINE: [[0, 1]], OPS: [[2, 'g'], [3, 4]], UNO: [Array.from({ length: 20 }, (_, i) => i)], SONAR: [[0, 1, 2, 3]], LCD: [[0, 1, 2, 3, 4, 5, 6, 7]], SERVO: [[0, 1]] };
   const PASSIVE = { R: 1, C: 1, L: 1, D: 1, Z: 1, LED: 1, POT: 1, LDR: 1, NTC: 1, RTD: 1, STR: 1, AM: 1, SW: 1, NPN: 1, PNP: 1, NMOS: 1, PMOS: 1, LAMP: 1 };
 
   CB.check = function (c) {
@@ -82,6 +82,7 @@
         if (b.noPwm) add('tip', `Pin ${b.noPwm} of an Uno has no PWM, so analogWrite() only switches it on or off.`, 'Use one of the pins marked with ~: 3, 5, 6, 9, 10 or 11.', [p.id]);
         if (b.noBegin) add('warn', 'The sketch prints, but Serial has not been started.', 'Add Serial.begin(9600); to setup().', [p.id]);
       }
+      if (p.t === 'LCD' && mode === 'tran') { const s = stat(k => V(1, k) - V(0, k)), l = r.lcds[p.id]; if (s.hi < 4) add('warn', `${p.id} has no supply voltage.`, 'Connect its 5V and GND pins.', [p.id]); else if (!(l && l.some(q => q.on && (q.a + q.b).trim()))) add('warn', `${p.id} shows nothing.`, 'Compare the order of the pins in LiquidCrystal lcd(RS, E, D4, D5, D6, D7) with the wires, and call lcd.begin(16, 2) in setup().', [p.id]); }
       if (p.t === 'RELAY') { const i = stat(k => I(0, k)), q = CB.parse(v.pull); if (i.max > 1e-4 && i.max < q) add('warn', `${p.id} never switches: its coil gets ${F(i.max, 'A', 3)} and needs ${F(q, 'A', 3)}.`, 'Raise the coil voltage or choose a relay with a more sensitive coil.', [p.id]); }
     }
     if (mode === 'tran' && !CB.signals(c).length) add('tip', 'There is nothing to plot.', 'Place a voltage probe (key B) on a wire.');
@@ -103,6 +104,29 @@
     let lo = null, hi = null; for (let i = k; i > 0; i--) if (db[i - 1] < L) { lo = at(i - 1, i); break; } for (let i = k; i < f.length - 1; i++) if (db[i + 1] < L) { hi = at(i, i + 1); break; } return { lo, hi, peak: f[k] };
   };
   /** total harmonic distortion from a spectrum, in percent */
+  /** margins of an open loop: gain margin in dB, phase margin in degrees. ph is the unwrapped phase */
+  CB.margins = function (f, db, ph, a, b) {
+    const n = f.length, wrap = x => x - 360 * Math.floor((x + 180) / 360); let r = { fc: null, pm: null, fp: null, gm: null };
+    for (let i = 1; i < n; i++) { if (f[i - 1] < a * (1 - 1e-9) || f[i] > b * (1 + 1e-9)) continue;
+      if ((db[i - 1] > 0) !== (db[i] > 0)) { const q = db[i - 1] / (db[i - 1] - db[i]), pm = wrap(180 + ph[i - 1] + q * (ph[i] - ph[i - 1])); if (r.pm === null || Math.abs(pm) < Math.abs(r.pm)) { r.pm = pm; r.fc = f[i - 1] * Math.pow(f[i] / f[i - 1], q); } }
+      const u = (ph[i - 1] + 180) / 360, v = (ph[i] + 180) / 360, k = Math.round((u + v) / 2); if ((u - k > 0) !== (v - k > 0) && Math.abs(u - v) < 0.5) { const q = (u - k) / (u - v), g = -(db[i - 1] + q * (db[i] - db[i - 1])); if (r.gm === null || Math.abs(g) < Math.abs(r.gm)) { r.gm = g; r.fp = f[i - 1] * Math.pow(f[i] / f[i - 1], q); } }
+    } return r;
+  };
+  /** eye diagram: the signal cut into pieces of two symbols. NaN separates the pieces */
+  CB.eye = function (t, y, T, t0) {
+    const X = [], Y = []; let last = -1, lo = Infinity, hi = -Infinity; const B = 100, up = new Float64Array(B).fill(Infinity), dn = new Float64Array(B).fill(-Infinity);
+    for (let i = 0; i < t.length; i++) if (t[i] >= t0) { lo = Math.min(lo, y[i]); hi = Math.max(hi, y[i]); } const mid = (lo + hi) / 2; let n = 0;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] < t0) continue; const u = (t[i] - t0) / T + 1e-9, k = Math.floor(u), b = Math.min(B - 1, Math.floor((u - k) * B)); if (y[i] > mid) up[b] = Math.min(up[b], y[i]); else dn[b] = Math.max(dn[b], y[i]); n = k + 1;
+      const s = Math.floor(u / 2); if (s !== last && last >= 0) { X.push(2 * T, NaN); Y.push(y[i], NaN); } last = s; X.push((u - 2 * s) * T); Y.push(y[i]);
+    }
+    let best = 0, h = -Infinity; const op = b => up[b] - dn[b]; for (let b = 0; b < B; b++) if (isFinite(op(b)) && op(b) > h) { h = op(b); best = b; } let w = 1; for (let k = 1; k < B && op((best + k) % B) > 0.1 * h; k++) w++; for (let k = 1; k < B && w < B && op((best - k + B) % B) > 0.1 * h; k++) w++;
+    // the middle of the flat top is the best moment to decide
+    let a = best, z = best; while (z - a < B - 1 && op((z + 1) % B) > 0.98 * h) z++; while (z - a < B - 1 && op((a - 1 + B) % B) > 0.98 * h) a--; const at = (((a + z + 1) / 2) % B + B) % B / B * T;
+    return { x: Float64Array.from(X), y: Float64Array.from(Y), open: isFinite(h) ? h : 0, size: hi - lo, width: w / B * T, at, symbols: n };
+  };
+  /** values of a trace at t0, t0 + T, t0 + 2T … */
+  CB.every = function (t, y, T, t0) { const r = []; let i = 0; for (let k = 0, q = t0; q <= t[t.length - 1] * (1 + 1e-9) && k < 20000; q = t0 + ++k * T) { while (i < t.length - 2 && t[i + 1] < q) i++; const f = (q - t[i]) / (t[i + 1] - t[i]); r.push(y[i] + Math.max(0, Math.min(1, f)) * (y[i + 1] - y[i])); } return Float64Array.from(r); };
   CB.thd = function (f, m) {
     let k = 3; for (let i = 3; i < f.length; i++) if (m[i] > m[k]) k = i; if (!(m[k] > 1e-9)) return null; const near = q => { let v = 0; for (let i = Math.max(0, Math.round(q) - 2); i <= Math.min(f.length - 1, Math.round(q) + 2); i++) v = Math.max(v, m[i]); return v; };
     let s = 0; for (let h = 2; h <= 10 && h * k < f.length; h++) s += near(h * k) ** 2; return Math.sqrt(s) / m[k] * 100;

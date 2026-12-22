@@ -22,6 +22,7 @@
       if (p.t === 'VSW') L.d = v[2] - v[3] > e.p.vt ? 1 : 0; if (p.t === 'RELAY') L.d = Math.abs(i[0]) > e.p.pull * 0.7 ? 1 : 0;
       if (p.t === 'MOTOR') { L.th = r.X[k * r.N + r.extra(p.id, 2)]; L.w = r.X[k * r.N + r.extra(p.id, 1)]; }
       if (p.t === 'STEP') { L.th = r.X[k * r.N + r.extra(p.id, 3)]; L.w = r.X[k * r.N + r.extra(p.id, 2)]; } if (p.t === 'SERVO') L.th = r.X[k * r.N + r.extra(p.id, 0)];
+      if (p.t === 'LCD' && r.lcds) L.lcd = CB.lcdAt(r.lcds[p.id], r.t[k]);
       return L;
     }
     wires(k) { const w = this.res.comp.nets.wnet; return this.c.wires.map((q, i) => `<line class="w" x1="${q[0] * G}" y1="${q[1] * G}" x2="${q[2] * G}" y2="${q[3] * G}" style="stroke:${this.color(this.volt(w[i], k))}"/>`).join(''); }

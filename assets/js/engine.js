@@ -544,8 +544,8 @@
         }
         t = goal; this.t = goal; this.ts = goal + 1e-7 * dt; /* just after an edge that falls on this instant */ if (bp <= t && !mcu.length) bp = next(t); record(k);
       }
-      const boards = {}; for (const e of mcu) boards[e.id] = e.board;
-      return { boards, kind: 'tran', t: T, X, C, N: this.N, np, n: n + 1, dt, ms: Date.now() - t0 };
+      const boards = {}; for (const e of mcu) boards[e.id] = e.board; const lcds = {}; for (const e of this.els) if (e.lcd) lcds[e.id] = e.lcd.log;
+      return { boards, lcds, kind: 'tran', t: T, X, C, N: this.N, np, n: n + 1, dt, ms: Date.now() - t0 };
     }
     relim(e) { e.lim = e.lim.map(() => 0); if (e.np >= 2) { const v = this.v(e, 0) - this.v(e, 1); if (e.m === M.D) e.lim = [v, -v, 0, 0]; if (e.m === M.BRIDGE) e.lim = [this.v(e, 0) - this.v(e, 2), this.v(e, 1) - this.v(e, 2), this.v(e, 3) - this.v(e, 0), this.v(e, 3) - this.v(e, 1)]; if (e.m === M.BJT) { const s = e.p.pnp ? -1 : 1; e.lim = [s * (this.v(e, 1) - this.v(e, 2)), s * (this.v(e, 1) - this.v(e, 0)), s * (this.v(e, 0) - this.v(e, 2)), 0]; } if (e.m === M.MOS) { const d = e.p.pmos ? this.v(e, 0) - this.v(e, 2) : this.v(e, 2) - this.v(e, 0); e.lim = [d, 0, -d, 0]; } } }
 

@@ -22,3 +22,4 @@ button { cursor: pointer; }
 .sch .probe path { stroke: var(--c, #d32147); stroke-width: 1.4; } .sch .probe circle, .sch .probe rect { fill: var(--c, #d32147); stroke: none; } .sch .probe text { fill: #fff; font-weight: 600; font-size: 11px; }
 .sch .label path { fill: #fff; stroke-width: 1.2; } .sch .label text { font-size: 11px; font-weight: 500; }
 i.kw { color: #a81535; font-style: normal; font-weight: 600; } i.fn { color: #1b5fae; font-style: normal; } i.nu { color: #8a5a00; font-style: normal; } i.st { color: #117a4b; font-style: normal; } i.cm { color: #6d6d73; font-style: italic; }
+.sch text.lcd { font: 600 18px ui-monospace, Consolas, monospace; fill: #23320a; stroke: none; }

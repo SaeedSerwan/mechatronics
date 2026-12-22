@@ -13,7 +13,7 @@
     return [part.x + (x || 0), part.y + (y || 0)];
   };
   CB.pins = part => CB.parts[part.t].pins.map(q => CB.place(part, q[0], q[1]));
-  CB.newSim = () => ({ mode: 'tran', stop: '10m', step: '', start: 'zero', f0: '10', f1: '1M', sid: '', sk: '', s0: '0', s1: '5', sn: '101', pid: '', pk: '', pv: '', view: 'time' });
+  CB.newSim = () => ({ mode: 'tran', stop: '10m', step: '', start: 'zero', f0: '10', f1: '1M', sid: '', sk: '', s0: '0', s1: '5', sn: '101', pid: '', pk: '', pv: '', view: 'time', mc: '', tolr: '5', tolc: '10', xy: '', xs: '', x0: '0', ep: '', e0: '0' });
   CB.blank = () => ({ title: 'Untitled circuit', desc: '', parts: [], wires: [], sig: [], sim: CB.newSim() });
 
   /** does point (x,y) lie on wire w? */
@@ -229,6 +229,13 @@
   /** Run a simulation. Returns an array of results, one per value of the stepped parameter. */
   CB.run = function (c, mode) {
     mode = mode || (c.sim && c.sim.mode) || 'tran'; const S = c.sim || {}, nets = CB.nets(c);
+    if (String(S.mc || '').trim()) {                        // part tolerances: the drawn values first, then random ones
+      const n = Math.max(1, Math.min(200, Math.round(num(S.mc, 'Number of runs')))), tr = num(S.tolr, 'Tolerance of resistors') / 100, tc = num(S.tolc, 'Tolerance of capacitors and inductors') / 100; if (!(tr >= 0 && tr < 1 && tc >= 0 && tc < 1)) throw new Err('A tolerance is a number from 0 to 99 %.');
+      const K = { R: ['r', tr], POT: ['r', tr], C: ['c', tc], L: ['l', tc] }; if (!c.parts.some(p => K[p.t] && K[p.t][1] > 0)) throw new Err('There is no resistor, capacitor or inductor whose value could vary.');
+      const out = [one(c, mode, nets)], t0 = Date.now(); let s = 20260101; const rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; out.mc = 0;
+      for (let k = 0; k < n && (k < 2 || Date.now() - t0 < 10000); k++) { out.push(one(Object.assign({}, c, { parts: c.parts.map(p => { const q = K[p.t]; if (!q) return p; const v = CB.parse(CB.vals(p)[q[0]]) * (1 + q[1] * (2 * rnd() - 1)); return Object.assign({}, p, { p: Object.assign({}, p.p, { [q[0]]: String(v) }) }); }) }), mode, nets, `run ${k + 1}`)); out.mc++; }
+      out.asked = n; return out;
+    }
     if (mode !== 'dc' && S.pid && String(S.pv || '').trim()) {
       const p = c.parts.find(q => q.id === S.pid);
       if (p) return String(S.pv).split(/[\s,;]+/).filter(Boolean).slice(0, 8).map(v => { num(v, 'Step values'); return one(withVal(c, S.pid, S.pk, v), mode, nets, `${S.pid} = ${v}`); });
@@ -259,7 +266,7 @@
     const c = CB.blank(); if (!o || typeof o !== 'object') throw new Err('This file is not a circuit.');
     c.title = String(o.title || c.title).slice(0, 120); c.desc = String(o.desc || '').slice(0, 2000);
     const I = v => Math.max(-2000, Math.min(2000, Math.round(+v || 0))), seen = new Set();
-    for (const p of (o.parts || []).slice(0, 600)) { if (!Object.prototype.hasOwnProperty.call(CB.parts, p.t)) continue; const id = String(p.id).replace(/[^\w~]/g, '').slice(0, 24) || CB.nextId(c, p.t); if (seen.has(id)) continue; seen.add(id); const q = {}; for (const d of CB.parts[p.t].params) if (p.p && d.k in p.p) { const v = p.p[d.k]; if (d.type === 'select' && !d.opts.some(z => z[0] === v)) continue; if (d.type === 'preset' && v && !Object.prototype.hasOwnProperty.call(CB.parts[p.t].models, v)) continue; q[d.k] = typeof v === 'boolean' ? v : String(v).slice(0, d.type === 'code' ? 16000 : 200); } c.parts.push({ id, t: p.t, x: I(p.x), y: I(p.y), r: I(p.r) & 3, f: p.f ? 1 : 0, p: q }); }
+    for (const p of (o.parts || []).slice(0, 600)) { if (!Object.prototype.hasOwnProperty.call(CB.parts, p.t)) continue; const id = String(p.id).replace(/[^\w~]/g, '').slice(0, 24) || CB.nextId(c, p.t); if (seen.has(id)) continue; seen.add(id); const q = {}; for (const d of CB.parts[p.t].params) if (p.p && d.k in p.p) { const v = p.p[d.k]; if (d.type === 'select' && !d.opts.some(z => z[0] === v)) continue; if (d.type === 'preset' && v && !Object.prototype.hasOwnProperty.call(CB.parts[p.t].models, v)) continue; q[d.k] = typeof v === 'boolean' ? v : String(v).slice(0, d.type === 'code' ? 16000 : d.type === 'rx' ? 4000 : 200); } c.parts.push({ id, t: p.t, x: I(p.x), y: I(p.y), r: I(p.r) & 3, f: p.f ? 1 : 0, p: q }); }
     c.wires = (o.wires || []).slice(0, 3000).map(w => [0, 1, 2, 3].map(k => I(w[k]))).filter(w => w[0] === w[2] || w[1] === w[3]);
     c.sig = (o.sig || []).map(s => String(s).slice(0, 120)).slice(0, 12); for (const k in c.sim) if (o.sim && k in o.sim) c.sim[k] = String(o.sim[k]).slice(0, 80);
     if (!['dc', 'tran', 'ac', 'sweep'].includes(c.sim.mode)) c.sim.mode = 'tran';
