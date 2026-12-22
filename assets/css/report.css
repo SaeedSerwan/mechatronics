@@ -1,0 +1,9 @@
+/* Circuit Bench: printed reports */
+@page { size: A4; margin: 16mm 16mm 18mm; }
+body { font: 10.5pt/1.5 "IBM Plex Sans", "Segoe UI", Arial, sans-serif; color: #1d1d1f; margin: 0; }
+header { display: flex; align-items: center; gap: 10px; border-bottom: 3px solid #d32147; padding-bottom: 8px; } header img { height: 38px; } header b, header span { display: block; line-height: 1.3; } header span { color: #55555a; }
+h1 { font-weight: 400; font-size: 20pt; margin: 14px 0 8px; } h2 { font-weight: 600; font-size: 12.5pt; margin: 18px 0 6px; color: #a81535; break-after: avoid; } p { white-space: pre-line; margin: 0 0 6px; }
+table { border-collapse: collapse; } .who { width: 100%; } .who td, .who th { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid #d9d9dd; } .who th { font-weight: 400; color: #55555a; width: 13%; } .who td { width: 37%; }
+.grid { width: 100%; font-size: 9.5pt; } .grid th, .grid td { text-align: left; vertical-align: top; border-bottom: 1px solid #d9d9dd; padding: 5px 10px 5px 0; } tr, section { break-inside: avoid; }
+svg.sch { width: 100%; max-height: 88mm; } .plot { width: 100%; } .read { font-size: 8.5pt; } .read td, .read th { padding: 2px 9px 2px 0; text-align: left; white-space: nowrap; font-weight: 400; } .read th i { display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; } .tables { display: flex; gap: 40px; } caption { text-align: left; font-weight: 600; }
+* { print-color-adjust: exact; -webkit-print-color-adjust: exact; }

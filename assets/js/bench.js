@@ -11,6 +11,7 @@
 
   /* ------------------------------------------------------------- history */
   function commit(keepRes) {
+    if (side === 'check') { side = lab ? 'guide' : 'props'; report = null; badId = []; }
     CB.tidy(c); nets = CB.nets(c); const s = JSON.stringify(c);
     if (hist[hp] !== s) { hist = hist.slice(0, hp + 1); hist.push(s); if (hist.length > 200) hist.shift(); hp = hist.length - 1; }
     keepLast(); if (!keepRes) changed(); draw(); if (lab) guideStale();
@@ -168,8 +169,10 @@
   }
 
   /* ---------------------------------------------------------- properties */
+  const limits = q => 'Limits: ' + [q.v && q.v < 1e6 ? CB.fmt(q.v, 'V', 3) : '', CB.fmt(q.i, 'A', 3), CB.fmt(q.p, 'W', 3) + ' without a heat sink'].filter(Boolean).join(', ') + '.';
   function props() {
     const E = $('props'), p = single(); $('guide').hidden = !(lab && side === 'guide'); E.hidden = !!(lab && side === 'guide'); document.querySelectorAll('#side-tabs button').forEach(b => b.classList.toggle('on', b.dataset.s === side));
+    if (side === 'check' && report) { E.innerHTML = report; E.querySelectorAll('[data-ids]').forEach(b => { b.onclick = () => { badId = b.dataset.ids ? b.dataset.ids.split(' ') : []; draw(); }; }); const x = E.querySelector('.close'); x.onclick = () => { side = lab ? 'guide' : 'props'; report = null; badId = []; draw(); props(); }; return; }
     if (!p) {
       if (sel.size) { E.innerHTML = `<h2>${sel.size} selected</h2><p class="dim">Drag to move. Wires stay connected.</p>`; return; }
       E.innerHTML = `<h2>Notes</h2><textarea id="desc" rows="9" aria-label="Notes about this circuit" placeholder="What does this circuit do?">${esc(c.desc)}</textarea><p class="dim">Select a part to change its values.</p>`;
@@ -180,13 +183,15 @@
     for (const q of d.params) {
       if (q.when && !q.when(v)) continue; const x = v[q.k];
       if (q.type === 'select') s += `<label class="f"><span>${q.label}</span><select data-k="${q.k}">${q.opts.map(o => `<option value="${o[0]}"${o[0] === x ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
+      else if (q.type === 'preset') s += `<label class="f"><span>${q.label}</span><select data-m="1"><option value="">Generic, my own values</option>${Object.keys(d.models).map(m => `<option${m === x ? ' selected' : ''}>${m}</option>`).join('')}</select>${d.models[x] ? `<small>${esc(d.models[x].note)}. ${limits(d.models[x].rate)}</small>` : ''}</label>`;
       else if (q.type === 'bool') s += `<label class="f chk"><input type="checkbox" data-k="${q.k}"${x === true || x === 'true' ? ' checked' : ''}><span>${q.label}</span></label>`;
       else if (q.type === 'text') s += `<label class="f"><span>${q.label}</span><input data-k="${q.k}" value="${esc(x)}" spellcheck="false" autocomplete="off">${q.tip ? `<small>${q.tip}</small>` : ''}</label>`;
       else { const n = CB.parse(x), lin = q.max !== undefined; s += `<label class="f"><span>${q.label}</span><span class="unit"><input data-k="${q.k}" value="${esc(x)}" spellcheck="false" autocomplete="off" inputmode="text"><b>${q.unit}</b></span>${lin || n > 0 ? `<input type="range" data-r="${q.k}" aria-label="${q.label}, slider" ${lin ? `min="${q.min}" max="${q.max}" step="${(q.max - q.min) / 200}" value="${n}"` : `min="-1" max="1" step="0.01" value="0" data-base="${n}"`}>` : ''}${q.tip ? `<small>${q.tip}</small>` : ''}</label>`; }
     }
     s += `<div id="meas"></div>`; if (d.m) s += `<div class="row"><button data-a="i">Plot current</button>${d.pins.length === 2 ? '<button data-a="p">Plot power</button>' : ''}${p.t === 'MOTOR' ? '<button data-a="w">Plot speed</button>' : ''}</div>`;
     E.innerHTML = s; meas();
-    const set = (k, val, soft) => { p.p[k] = val; if (soft) { nets = CB.nets(c); keepLast(); changed(); draw(); } else keepSel(() => commit()); };
+    const ms = E.querySelector('[data-m]'); if (ms) ms.onchange = () => { CB.setModel(p, ms.value); keepSel(() => commit()); props(); };
+    const set = (k, val, soft) => { p.p[k] = val; if (p.p.model && k in d.models[p.p.model].set) { p.p.model = ''; if (ms) ms.value = ''; } if (soft) { nets = CB.nets(c); keepLast(); changed(); draw(); } else keepSel(() => commit()); };
     if ($('nm')) $('nm').onchange = e => rename(p, e.target.value);
     E.querySelectorAll('[data-k]').forEach(i => { i.onchange = () => { const q = d.params.find(z => z.k === i.dataset.k); if (!q.type && !isFinite(CB.parse(i.value))) { i.classList.add('err'); note(`"${i.value}" is not a number. Try 4.7k, 10u or 100n.`); return; } i.classList.remove('err'); set(i.dataset.k, i.type === 'checkbox' ? i.checked : i.value.trim()); if (i.type !== 'text' || E.querySelector(`[data-r="${i.dataset.k}"]`)) { const f = document.activeElement && document.activeElement.dataset.k; props(); const n = f && E.querySelector(`[data-k="${f}"]`); if (n) n.focus(); } }; });
     E.querySelectorAll('[data-r]').forEach(r => { const box = E.querySelector(`input[data-k="${r.dataset.r}"]`); r.oninput = () => { const n = r.dataset.base ? +(r.dataset.base * Math.pow(10, +r.value)).toPrecision(2) : +(+r.value).toPrecision(3); box.value = CB.short(n); set(r.dataset.r, box.value, true); }; r.onchange = () => { keepSel(() => commit(true)); if (r.dataset.base) { r.dataset.base = CB.parse(box.value); r.value = 0; } }; });
@@ -196,6 +201,13 @@
     const M = $('meas'), p = single(); if (!M || !p) return; const L = live && live.part(p, frameIndex()); if (!L) { M.innerHTML = ''; return; } const pn = P[p.t].pn; let r = [];
     if (P[p.t].pins.length === 2) r = [['Voltage', CB.fmt(L.v, 'V')], ['Current', CB.fmt(L.i[0], 'A')], ['Power', CB.fmt(L.v * L.i[0], 'W')]]; else if (p.t === 'MOTOR') r = [['Voltage', CB.fmt(L.v, 'V')], ['Current', CB.fmt(L.i[0], 'A')], ['Speed', CB.fmt(L.w, 'rad/s')], ['Speed', CB.fmt(L.w * 30 / Math.PI, 'rpm')]]; else if (pn) r = pn.map((n, i) => [n, CB.fmt(L.pins[i], 'V') + ', ' + CB.fmt(L.i[i], 'A')]);
     M.innerHTML = r.length ? `<h3>${res[0].kind === 'tran' ? 'At ' + CB.fmt(res[0].t[frameIndex()], 's') : 'Measured'}</h3><dl>${r.map(q => `<dt>${q[0]}</dt><dd>${q[1]}</dd>`).join('')}</dl>` : '';
+  }
+
+  let report = null;
+  function check() {
+    const L = CB.check(c), k = l => L.filter(q => q.level === l).length, bad = k('error') + k('warn'); sel.clear(); badId = [];
+    report = `<h2>${bad ? `${bad} ${bad === 1 ? 'problem' : 'problems'} found` : 'No problems found'}</h2>${bad ? '<p class="dim">Click one to mark the part on the sheet.</p>' : `<p class="dim">The wiring is complete and no part is over its limits.${k('tip') ? ' There is something to consider:' : ''}</p>`}<ul class="found">${L.map(q => `<li class="${q.level}"><button data-ids="${esc(q.ids.join(' '))}"><b>${esc(q.text)}</b><span>${esc(q.fix)}</span></button></li>`).join('')}</ul><button class="close">Close</button>`;
+    side = 'check'; draw(); props();
   }
 
   /* ---------------------------------------------------------- simulation */
@@ -239,18 +251,22 @@
     if (!T.out.length) { $('read').innerHTML = `<p class="start">${T.errs.length ? esc(T.errs[0]) : 'Nothing to plot yet. Place a voltage probe on a wire, or select a part and choose Plot current.'}</p>`; rows([], T.errs); return; }
     const S = c.sim, f = r.kind === 'ac', p = part(S.sid); let top = null; if (T.spec) { let m = 0; for (const t of T.out) { const pk = Math.max(...t.y); for (let i = t.x.length - 1; i > 0; i--) if (t.y[i] > pk * 0.01) { m = Math.max(m, t.x[i]); break; } } top = m * 1.15; }
     if (!plot) plot = new CB.Plot($('plot'), { onCursor: jump => { rows(plot.tr, [], true); if (jump && plot.a !== null && live && res && (res[0].kind === 'tran' && c.sim.view !== 'spec' || res[0].kind === 'sweep')) { stop(); const X = res[0].x(); play.f = (plot.a - X[0]) / (X[X.length - 1] - X[0]); draw(); time(); meas(); } } });
+    plot.mode = curMode;
     plot.set(T.out, { log: f, unit: f || T.spec ? 'Hz' : r.kind === 'sweep' ? (p ? (P[p.t].params.find(q => q.k === S.sk) || {}).unit || '' : '') : 's', keep: true, key: r.kind + (T.spec ? 's' : '') + (f ? S.f0 + S.f1 : S.stop) + S.sid, max: top });
     rows(T.out, T.errs); time(); requestAnimationFrame(() => plot.draw());
   }
+  let more = false, curMode = 'x';
   function rows(tr, errs, quick) {
     if (!tr.length) { if (errs.length) $('read').innerHTML = `<p class="start">${esc(errs[0])}</p>`; return; }
     const pl = plot, x = pl.a !== null ? pl.a : pl.hover, u = pl.ax.unit, [a, b] = pl.range(), spec = c.sim.view === 'spec' && res[0].kind === 'tran', tm = res[0].kind === 'tran' && !spec; const same = q => q === 'dB' ? ' (dB)' : q === '°' ? ' (phase)' : '';
-    const F = (v, t) => t.unit === 'dB' ? v.toFixed(2).replace('-', '−') + ' dB' : t.unit === '°' ? v.toFixed(1).replace('-', '−') + '°' : CB.fmt(v, t.unit);
-    let s = `<table class="sigs"><tr><td></td><td class="h">${x === null ? 'At cursor' : (pl.a !== null ? 'A: ' : '') + CB.fmt(x, u)}</td>${pl.b !== null ? `<td class="h">B: ${CB.fmt(pl.b, u)}</td>${pl.a !== null ? `<td class="h">B − A: ${CB.fmt(pl.b - pl.a, u)}</td>` : ''}` : ''}<td class="h">Min</td><td class="h">Max</td>${tm ? '<td class="h">Mean</td><td class="h">RMS</td><td class="h">Frequency</td>' : ''}${spec ? '<td class="h">Peak at</td>' : ''}<td></td></tr>`;
+    const F = (v, t) => t.unit === 'dB' ? v.toFixed(2).replace('-', '−') + ' dB' : t.unit === '°' ? v.toFixed(1).replace('-', '−') + '°' : CB.fmt(/^[AVW]$/.test(t.unit) && Math.abs(v) < 1e-12 ? 0 : v, t.unit);
+    let s = `<table class="sigs"><tr><td></td><td class="h">${x === null ? 'At cursor' : (pl.a !== null ? 'A: ' : '') + CB.fmt(x, u)}</td>${pl.b !== null ? `<td class="h">B: ${CB.fmt(pl.b, u)}</td>${pl.a !== null ? `<td class="h">B − A: ${CB.fmt(pl.b - pl.a, u)}</td>` : ''}` : ''}<td class="h">Min</td><td class="h">Max</td>${tm ? '<td class="h">Mean</td><td class="h">RMS</td><td class="h">Frequency</td>' : ''}${spec ? '<td class="h">Peak at</td>' : ''}${more ? (tm ? ['Integral', 'Rise time', 'Overshoot', 'Settling time'] : spec ? ['Distortion (THD)'] : res[0].kind === 'ac' ? ['−3 dB from', '−3 dB to', 'Peak at'] : []).map(q => `<td class="h">${q}</td>`).join('') : ''}<td></td></tr>`;
     tr.forEach(t => {
-      if (!quick || !t.st || t.st.a !== a || t.st.b !== b) { let lo = Infinity, hi = -Infinity, m = 0, q = 0, n = 0, at = 0; for (let i = 0; i < t.x.length; i++) { if (t.x[i] < a || t.x[i] > b) continue; const v = t.y[i]; if (v < lo) lo = v; if (v > hi) { hi = v; at = t.x[i]; } m += v; q += v * v; n++; } m /= n; t.st = { a, b, lo, hi, at, mean: m, rms: Math.sqrt(q / n), fr: tm ? freq(t, a, b, lo, hi) : 0 }; }
-      const z = t.st; s += `<tr><th><i style="background:${t.color}"></i>${esc(t.name)}${same(t.unit)}</th><td>${x === null ? '' : F(pl.at(t, x), t)}</td>${pl.b !== null ? `<td>${F(pl.at(t, pl.b), t)}</td>${pl.a !== null ? `<td>${F(pl.at(t, pl.b) - pl.at(t, pl.a), t)}</td>` : ''}` : ''}<td>${F(z.lo, t)}</td><td>${F(z.hi, t)}</td>${tm ? `<td>${F(z.mean, t)}</td><td>${F(z.rms, t)}</td><td>${z.fr ? CB.fmt(z.fr, 'Hz') : ''}</td>` : ''}${spec ? `<td>${CB.fmt(z.at, 'Hz')}</td>` : ''}<td>${c.sig.includes(t.sig) && t.unit !== '°' ? `<button data-rm="${esc(t.sig)}" aria-label="Remove ${esc(t.sig)}">Remove</button>` : ''}</td></tr>`;
+      if (!quick || !t.st || t.st.a !== a || t.st.b !== b) { let lo = Infinity, hi = -Infinity, m = 0, q = 0, n = 0, at = 0; for (let i = 0; i < t.x.length; i++) { if (t.x[i] < a || t.x[i] > b) continue; const v = t.y[i]; if (v < lo) lo = v; if (v > hi) { hi = v; at = t.x[i]; } m += v; q += v * v; n++; } m /= n; t.st = { a, b, lo, hi, at, mean: m, rms: Math.sqrt(q / n), fr: tm ? freq(t, a, b, lo, hi) : 0 };
+        if (tm) { let g = 0; for (let i = 1; i < t.x.length; i++) if (t.x[i - 1] >= a && t.x[i] <= b) g += (t.y[i] + t.y[i - 1]) / 2 * (t.x[i] - t.x[i - 1]); t.st.int = g; t.st.step = CB.stepInfo(t.x, t.y, a, b); } else if (spec) t.st.thd = CB.thd(t.x, t.y); else if (t.unit === 'dB') t.st.band = CB.band(t.x, t.y, a, b); }
+      const z = t.st; s += `<tr><th><i style="background:${t.color}"></i>${esc(t.name)}${same(t.unit)}</th><td>${x === null ? '' : F(pl.at(t, x), t)}</td>${pl.b !== null ? `<td>${F(pl.at(t, pl.b), t)}</td>${pl.a !== null ? `<td>${F(pl.at(t, pl.b) - pl.at(t, pl.a), t)}</td>` : ''}` : ''}<td>${F(z.lo, t)}</td><td>${F(z.hi, t)}</td>${tm ? `<td>${F(z.mean, t)}</td><td>${F(z.rms, t)}</td><td>${z.fr ? CB.fmt(z.fr, 'Hz') : ''}</td>` : ''}${spec ? `<td>${CB.fmt(z.at, 'Hz')}</td>` : ''}${more ? (tm ? [CB.fmt(z.int, { W: 'J', A: 'C' }[t.unit] || (t.unit ? t.unit + '·s' : 's')), z.step ? CB.fmt(z.step.rise, 's', 3) : '–', z.step ? z.step.over.toFixed(1) + ' %' : '–', z.step && z.step.settle !== null ? CB.fmt(z.step.settle, 's', 3) : '–'] : spec ? [z.thd === null ? '–' : z.thd.toFixed(2) + ' %'] : res[0].kind === 'ac' ? (z.band ? [z.band.lo ? CB.fmt(z.band.lo, 'Hz') : '–', z.band.hi ? CB.fmt(z.band.hi, 'Hz') : '–', CB.fmt(z.band.peak, 'Hz')] : ['', '', '']) : []).map(q => `<td>${q}</td>`).join('') : ''}<td>${c.sig.includes(t.sig) && t.unit !== '°' ? `<button data-rm="${esc(t.sig)}" aria-label="Remove ${esc(t.sig)}">Remove</button>` : ''}</td></tr>`;
     });
+    const [h1, h2] = pl.hc; if (h1) s += `<tr><th>Levels</th><td colspan="9">1: ${F(h1.v, h1)}${h2 ? `, 2: ${F(h2.v, h2)}, difference ${F(h2.v - h1.v, h1)}` : ''}</td></tr>`;
     $('read').innerHTML = s + '</table>' + (errs && errs.length ? `<p class="start">${esc(errs.join(' '))}</p>` : '');
   }
   function freq(t, a, b, lo, hi) { const m = (lo + hi) / 2, h = (hi - lo) * 0.1; if (h < 1e-9) return 0; let up = null, first = null, last = null, n = 0; for (let i = 0; i < t.x.length; i++) { if (t.x[i] < a || t.x[i] > b) continue; const v = t.y[i]; if (v < m - h) up = false; else if (v > m + h) { if (up === false) { if (first === null) first = t.x[i]; else n++; last = t.x[i]; } up = true; } } return n >= 1 ? n / (last - first) : 0; }
@@ -267,17 +283,19 @@
   let dcT = 0; function tickDC(t) { if (!live || res[0].kind !== 'dc' || matchMedia('(prefers-reduced-motion: reduce)').matches) return; if (t && !document.hidden) { $('g-flow').innerHTML = live.dots(0, dcT ? Math.min(0.05, (t - dcT) / 1000) : 0); } dcT = t || 0; cancelAnimationFrame(tickDC.id); tickDC.id = requestAnimationFrame(tickDC); }
 
   /* ---------------------------------------------------------------- labs */
-  function openLab(L) { lab = L; const e = CB.examples.find(q => q.id === L.ex), saved = store.get('cb:lab:' + L.id) || {}; load(saved.c ? CB.clean(saved.c) : Object.assign(e.make(), { title: 'Lab: ' + L.title }), true); lab.done = saved.done || []; $('side-tabs').hidden = false; side = 'guide'; guide(); props(); document.title = L.title + ' · UTB Circuit Bench'; }
-  const saveLab = () => store.set('cb:lab:' + lab.id, { done: lab.done, c });
+  function openLab(L) { lab = L; const e = CB.examples.find(q => q.id === L.ex), saved = store.get('cb:lab:' + L.id) || {}; load(saved.c ? CB.clean(saved.c) : Object.assign(e.make(), { title: 'Lab: ' + L.title }), true); lab.done = saved.done || []; lab.tries = saved.tries || []; lab.t0 = saved.t0 || Date.now(); $('side-tabs').hidden = false; side = 'guide'; guide(); props(); document.title = L.title + ' · UTB Circuit Bench'; }
+  const saveLab = () => store.set('cb:lab:' + lab.id, { done: lab.done, tries: lab.tries, t0: lab.t0, c });
   function guideStale() { saveLab(); }
   function guide(msg) {
+    if (msg && !msg.ok) { lab.tries[msg.i] = (lab.tries[msg.i] || 0) + 1; saveLab(); }
     const L = lab, D = L.done, n = L.steps.length, k = L.steps.findIndex((s, i) => !D[i]); const all = k < 0;
     $('guide').innerHTML = `<h2>${esc(L.title)}</h2><p class="dim">${esc(L.goal)}</p><div class="prog" role="img" aria-label="${D.filter(Boolean).length} of ${n} steps done">${L.steps.map((s, i) => `<i class="${D[i] ? 'ok' : i === k ? 'cur' : ''}"></i>`).join('')}</div><ol class="steps">${L.steps.map((s, i) => {
       const open = i === k, m = msg && msg.i === i ? `<p class="fb ${msg.ok ? 'ok' : 'no'}" role="status">${esc(msg.s)}</p>` : '';
-      return `<li class="${D[i] ? 'ok' : open ? 'cur' : 'later'}"><p>${s.t}</p>${D[i] ? (s.q ? `<p class="fb ok">${esc(s.q.ask)} = ${esc(D[i])}</p>` : `<p class="fb ok">${esc(s.do.yes)}</p>`) : open ? (s.q ? `<form data-q="${i}"><label>${esc(s.q.ask)} <span class="unit"><input name="a" autocomplete="off" spellcheck="false"><b>${s.q.unit}</b></span></label><button>Check</button></form>` : `<button data-d="${i}">Check my circuit</button>`) + m + `<details><summary>Hint</summary><p>${s.hint}</p></details>` : ''}</li>`; }).join('')}</ol>${all ? `<div class="fin"><h3>Lab complete</h3><p>All ${n} steps are done. <a href="labs.html">Choose another lab</a></p></div>` : ''}<button class="link" id="lab-reset">Start this lab again</button>`;
+      return `<li class="${D[i] ? 'ok' : open ? 'cur' : 'later'}"><p>${s.t}</p>${D[i] ? (s.q ? `<p class="fb ok">${esc(s.q.ask)} = ${esc(D[i])}</p>` : `<p class="fb ok">${esc(s.do.yes)}</p>`) : open ? (s.q ? `<form data-q="${i}"><label>${esc(s.q.ask)} <span class="unit"><input name="a" autocomplete="off" spellcheck="false"><b>${s.q.unit}</b></span></label><button>Check</button></form>` : `<button data-d="${i}">Check my circuit</button>`) + m + `<details><summary>Hint</summary><p>${s.hint}</p></details>` : ''}</li>`; }).join('')}</ol>${all ? `<div class="fin"><h3>Lab complete</h3><p>All ${n} steps are done. <a href="labs.html">Choose another lab</a></p></div>` : ''}<button class="rep" id="lab-rep">Make a lab report</button><button class="link" id="lab-reset">Start this lab again</button>`;
     $('guide').querySelectorAll('form').forEach(f => { f.onsubmit = e => { e.preventDefault(); const i = +f.dataset.q, s = L.steps[i], txt = f.a.value.trim(), v = CB.parse(txt); if (!isFinite(v)) return guide({ i, s: 'Type a number, for example 1.5 or 20m.' }); let w = s.q.ans; try { if (typeof w === 'function') w = w(CB.probe(c)); } catch (x) { return guide({ i, s: x.message }); }
       const ok = Math.abs(v - w) <= Math.abs(w) * s.q.tol + 1e-15; if (ok) { L.done[i] = CB.fmt(v, s.q.unit); saveLab(); guide(); } else { const r = v / w; guide({ i, s: Math.abs(v + w) <= Math.abs(w) * s.q.tol ? 'The size is right. Check the sign.' : [1e3, 1e-3, 1e6, 1e-6].some(q => Math.abs(r / q - 1) < 0.05) ? 'The digits are right. Check the prefix: m, k, u or n.' : 'Not this value. Try again or open the hint.' }); $('guide').querySelector('input').value = txt; } }; });
     $('guide').querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { const i = +b.dataset.d, s = L.steps[i]; let ok = false, t = s.do.no; try { ok = s.do.test(CB.probe(c)); } catch (x) { t = x.message; } if (ok) { L.done[i] = true; saveLab(); guide(); } else guide({ i, s: t }); }; });
+    $('lab-rep').onclick = reportDlg;
     $('lab-reset').onclick = () => { try { localStorage.removeItem('cb:lab:' + L.id); } catch (e) { /* storage off */ } openLab(L); };
   }
 
@@ -294,16 +312,28 @@
   async function share() { const l = location.href.split(/[?#]/)[0] + '#c=' + await CB.toLink(c); dialog(`<h2>Share this circuit</h2><p>Anyone who opens this link gets their own copy. The circuit is stored in the link itself.</p><input id="lnk" readonly value="${esc(l)}" aria-label="Link"><p><button id="cp" class="run">Copy link</button></p>`); $('lnk').select(); $('cp').onclick = async () => { try { await navigator.clipboard.writeText(l); } catch (e) { $('lnk').select(); document.execCommand('copy'); } $('cp').textContent = 'Copied'; }; }
   async function exportAs(x) {
     if (x === 'json') save('json', JSON.stringify(c, null, 1), 'application/json'); if (x === 'cir') { try { save('cir', CB.spice(c), 'text/plain'); } catch (e) { note(e.message); } }
-    if (x === 'pdf') printPdf(); if (x === 'embed') embed();
+    if (x === 'pdf') reportDlg(); if (x === 'embed') embed();
     if (x === 'svg') save('svg', CB.picture(c, { bg: '#fff' }), 'image/svg+xml');
     if (x === 'png') { const s = CB.picture(c, { bg: '#fff', size: 1 }).replace(/"IBM Plex Sans",/g, ''), i = new Image(); i.onload = () => { const k = document.createElement('canvas'), z = 3; k.width = i.width * z; k.height = i.height * z; k.getContext('2d').drawImage(i, 0, 0, k.width, k.height); k.toBlob(b => save('png', b)); }; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s); }
     if (x === 'plot' || x === 'csv') { if (!plot || !res || res[0].kind === 'dc' || !plot.tr.length) return note('Run a simulation with at least one signal first.'); if (x === 'plot') plot.png().toBlob(b => save('png', b)); else { const T = plot.tr, m = Math.max(...T.map(t => t.x.length)), q = s => '"' + s.replace(/"/g, '""') + '"', L = [[plot.ax.unit === 's' ? 'time (s)' : plot.ax.unit === 'Hz' ? 'frequency (Hz)' : 'sweep', ...T.map(t => q(`${t.name} (${t.unit})`))].join(',')]; for (let i = 0; i < m; i++) L.push([T[0].x[i], ...T.map(t => t.y[i])].map(v => v === undefined ? '' : +v.toPrecision(7)).join(',')); save('csv', L.join('\n'), 'text/csv'); } }
   }
 
-  function printPdf() {                                     // schematic, notes and plot on one page, through the print dialog
-    const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.appendChild(f); const img = plot && res && res[0].kind !== 'dc' && plot.tr.length ? `<img src="${plot.png().toDataURL()}">` : '';
-    f.srcdoc = `<!DOCTYPE html><title>${esc(c.title)}</title><style>@page{margin:16mm}body{font:11pt Arial,sans-serif;color:#1d1d1f}h1{font-size:18pt;font-weight:400;border-top:3px solid #D32147;padding-top:8px;margin:0 0 8px}p{white-space:pre-line}svg{width:100%;max-height:115mm}img{width:100%;margin-top:6mm}</style><h1>${esc(c.title)}</h1><p>${esc(c.desc)}</p>${CB.picture(c)}${img}`;
-    f.onload = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000); };
+  function reportDlg() {
+    const S = store.get('cb:student') || {}, f = (k, l, ph) => `<label class="f"><span>${l}</span><input name="${k}" value="${esc(S[k] || '')}" placeholder="${ph || ''}" autocomplete="off"></label>`;
+    dialog(`<h2>${lab ? 'Lab report' : 'Circuit report'}</h2><p>The report contains the circuit, the plot, the measurements${lab ? ', your answers' : ''} and a parts list. In the print window, choose <b>Save as PDF</b>.</p><form id="rep" class="repf">${f('name', 'Name')}<div class="two">${f('sid', 'Student ID')}${f('course', 'Course and section')}</div><label class="f"><span>${lab ? 'Conclusion: what did you find out?' : 'Remarks'}</span><textarea name="text" rows="4">${esc(lab && lab.text || '')}</textarea></label><button class="run">Create the report</button></form>`);
+    $('rep').onsubmit = e => { e.preventDefault(); const q = Object.fromEntries(new FormData(e.target)); store.set('cb:student', { name: q.name, sid: q.sid, course: q.course }); if (lab) lab.text = q.text; $('dlg').close(); printReport(q); };
+  }
+  function printReport(q) {                                 // one document, through the print window of the browser
+    if (!res || stale) run(true); const now = new Date(), date = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), P2 = plot && res && res[0].kind !== 'dc' && plot.tr.length;
+    const parts = {}; for (const p of c.parts) { const d = P[p.t]; if (!d.m || p.t === 'VM' || p.t === 'AM') continue; const v = CB.vals(p), l = v.model || (d.label ? d.label(v) : '') || ''; const k = d.name + '|' + l; (parts[k] = parts[k] || []).push(p.id); }
+    const step = (s, i) => { const D = lab.done[i], t = (lab.tries && lab.tries[i] || 0) + (D ? 1 : 0); return `<tr><td>${i + 1}</td><td>${s.t}</td><td>${D ? (s.q ? `${esc(s.q.ask)} = ${esc(D)}` : 'Circuit accepted') : 'Not done'}</td><td>${t || ''}</td></tr>`; };
+    const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0'; document.body.appendChild(f);
+    f.srcdoc = `<!DOCTYPE html><html lang="en"><title>${esc((lab ? lab.title : c.title) + (q.name ? ', ' + q.name : ''))}</title><link rel="stylesheet" href="${new URL('assets/css/report.css', location.href)}"><body><header><img src="${new URL('assets/img/utb-logo.svg', location.href)}" alt=""><div><b>University of Technology Bahrain</b><span>Circuit Bench, ${lab ? 'lab report' : 'circuit report'}</span></div></header>
+      <h1>${esc(lab ? lab.title : c.title)}</h1><table class="who"><tr><th>Name</th><td>${esc(q.name)}</td><th>Student ID</th><td>${esc(q.sid)}</td></tr><tr><th>Course</th><td>${esc(q.course)}</td><th>Date</th><td>${date}</td></tr></table>
+      ${lab ? `<h2>Aim</h2><p>${esc(lab.goal)}</p><h2>Tasks and answers</h2><table class="grid"><tr><th></th><th>Task</th><th>Answer</th><th>Attempts</th></tr>${lab.steps.map(step).join('')}</table>` : c.desc ? `<p>${esc(c.desc)}</p>` : ''}
+      <section><h2>Circuit</h2>${CB.picture(c)}</section>${res ? `<section><h2>Results</h2>${P2 ? `<img class="plot" src="${plot.png(760, 320).toDataURL()}">` : ''}<div class="read">${$('read').innerHTML.replace(/<button[^>]*>.*?<\/button>/g, '')}</div></section>` : ''}
+      <section><h2>Parts</h2><table class="grid"><tr><th>Quantity</th><th>Part</th><th>Value</th><th>Names</th></tr>${Object.entries(parts).map(([k, v]) => { const [a, b] = k.split('|'); return `<tr><td>${v.length}</td><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(v.join(', '))}</td></tr>`; }).join('')}</table></section>${q.text ? `<section><h2>${lab ? 'Conclusion' : 'Remarks'}</h2><p>${esc(q.text)}</p></section>` : ''}</body></html>`;
+    f.onload = () => { CB.lastReport = f.contentDocument; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 120000); };
   }
   async function embed() { const h = `<iframe src="${location.href.split(/[?#]/)[0]}?embed#c=${await CB.toLink(c)}" width="100%" height="620" style="border:1px solid #d9d9dd" title="${esc(c.title)}"></iframe>`; dialog(`<h2>Embed this circuit</h2><p>Paste this code into a Moodle page or any website. Students can change values and run it there.</p><textarea id="lnk" rows="6" readonly aria-label="Embed code">${esc(h)}</textarea><p><button id="cp" class="run">Copy code</button></p>`); $('cp').onclick = async () => { try { await navigator.clipboard.writeText(h); } catch (e) { $('lnk').select(); document.execCommand('copy'); } $('cp').textContent = 'Copied'; }; }
 
@@ -334,6 +364,8 @@
   $('t-select').onclick = () => setTool('select'); $('t-wire').onclick = () => setTool('wire'); $('t-probe').onclick = () => arm('PROBE'); $('t-iprobe').onclick = () => setTool('iprobe');
   $('b-undo').onclick = () => go(-1); $('b-redo').onclick = () => go(1); $('b-rot').onclick = () => turn(false); $('b-flip').onclick = () => turn(true); $('b-del').onclick = del; $('b-in').onclick = () => zoom(1.25); $('b-out').onclick = () => zoom(0.8); $('b-fit').onclick = () => { own = false; fit(); };
   $('modes').onclick = e => { const m = e.target.dataset.m; if (!m) return; c.sim.mode = m; res = null; live = null; $('error').hidden = true; stop(); commit(true); settings(); if (m === 'sweep' && !c.sim.sid) output(); else run(); };
+  $('b-check').onclick = check; const cur = m => { if (plot) plot.mode = m; curMode = m; $('c-x').classList.toggle('on', m === 'x'); $('c-y').classList.toggle('on', m === 'y'); }; $('c-x').onclick = () => cur('x'); $('c-y').onclick = () => { cur('y'); note('Click the plot at two heights.'); };
+  $('c-clear').onclick = () => { if (!plot) return; plot.a = plot.b = null; plot.hc = [null, null]; plot.draw(); rows(plot.tr, [], true); }; $('c-more').onclick = () => { more = !more; $('c-more').setAttribute('aria-pressed', more); $('c-more').classList.toggle('on', more); if (plot && res) rows(plot.tr, [], true); };
   $('run').onclick = () => run(); $('p-go').onclick = () => play.on ? stop() : start(); $('p-t').oninput = e => { stop(); play.f = e.target.value / 1000; if (!live && res) { live = null; } draw(); time(); meas(); if (plot && c.sim.view !== 'spec') { plot.a = res[0].t[frameIndex()]; plot.draw(); rows(plot.tr, [], true); } };
   $('view').onclick = e => { if (!e.target.dataset.v) return; c.sim.view = e.target.dataset.v; commit(true); output(); }; $('add').onsubmit = e => { e.preventDefault(); if ($('expr').value.trim() && addSignal($('expr').value)) $('expr').value = ''; };
   $('read').onclick = e => { const s = e.target.dataset.rm; if (s) { c.sig = c.sig.filter(q => q !== s); commit(true); output(); } }; $('side-tabs').onclick = e => { if (e.target.dataset.s) { side = e.target.dataset.s; props(); } };

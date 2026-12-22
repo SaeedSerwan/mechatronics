@@ -101,7 +101,7 @@
   };
 
   /* ---------------------------------------------------------- expressions */
-  const FN = { abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10, sin: Math.sin, cos: Math.cos, min: Math.min, max: Math.max };
+  const FN = { abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10, sin: Math.sin, cos: Math.cos, min: Math.min, max: Math.max, integ: 1, deriv: 1 };
   const SIG = { V: 'V', I: 'A', P: 'W', W: 'rad/s', TH: 'rad', T: 'N·m' };
   CB.parseExpr = function (src) {
     const tok = src.match(/\d+\.?\d*(?:[eE][+-]?\d+)?[a-zA-Zµ]*|[A-Za-z_][\w~]*|[-+*/^(),]|\S/g) || []; let i = 0;
@@ -129,13 +129,13 @@
     const mk = a => {
       if (a.v !== undefined) return () => a.v; if (a.time) return (u, t) => t;
       if (a.s) { if (a.s !== 'V') throw new Err(`${id}: a math source can use V(name) and t only.`, [id]); const i = slot(a.args[0]), j = a.args[1] ? slot(a.args[1]) : -1; return u => (i < 0 ? 0 : u[i]) - (j < 0 ? 0 : u[j]); }
-      if (a.f) { const A = a.args.map(mk), f = FN[a.f]; return (u, t) => f(...A.map(z => z(u, t))); }
+      if (a.f) { if (FN[a.f] === 1) throw new Err(`${id}: ${a.f} is for plots only.`, [id]); const A = a.args.map(mk), f = FN[a.f]; return (u, t) => f(...A.map(z => z(u, t))); }
       const x = mk(a.a), y = mk(a.b); return { '+': (u, t) => x(u, t) + y(u, t), '-': (u, t) => x(u, t) - y(u, t), '*': (u, t) => x(u, t) * y(u, t), '/': (u, t) => x(u, t) / y(u, t), '^': (u, t) => Math.pow(x(u, t), y(u, t)) }[a.o];
     };
     return { fn: mk(ast), nets: list };
   };
   const unitOf = a => {
-    if (a.v !== undefined) return ''; if (a.time) return 's'; if (a.s) return SIG[a.s]; if (a.f) return a.f === 'abs' || a.f === 'min' || a.f === 'max' ? unitOf(a.args[0]) : '';
+    if (a.v !== undefined) return ''; if (a.time) return 's'; if (a.s) return SIG[a.s]; if (a.f === 'integ') { const u = unitOf(a.args[0]); return u === 'W' ? 'J' : u === 'A' ? 'C' : u + '·s'; } if (a.f === 'deriv') return unitOf(a.args[0]) + '/s'; if (a.f) return a.f === 'abs' || a.f === 'min' || a.f === 'max' ? unitOf(a.args[0]) : '';
     const x = unitOf(a.a), y = unitOf(a.b);
     if (a.o === '+' || a.o === '-') return x || y; if (a.o === '*') { if (!x || !y) return x || y; return x + y === 'VA' || x + y === 'AV' ? 'W' : x === y ? x + '²' : x + '·' + y; }
     if (a.o === '/') { if (!y) return x; if (x === y) return ''; return x === 'V' && y === 'A' ? 'Ω' : x === 'A' && y === 'V' ? 'S' : x === 'W' && y === 'V' ? 'A' : x === 'W' && y === 'A' ? 'V' : ''; } return '';
@@ -158,8 +158,8 @@
         if (cx) throw new Err('Power is not plotted against frequency. Use V(…) or I(…).');
         const e = this.el(id), o = this.off[id]; e.n.forEach((k, j) => { for (let i = 0; i < n; i++) re[i] += (k ? this.X[i * this.N + k - 1] : 0) * this.C[i * this.np + o + j]; });
       } else {
-        const e = this.el(id); if (!e.p.kw && e.m !== 'MOTOR') throw new Err(`${a.s}(…) works on motors only.`);
-        if (a.s === 'T') node(this.extra(id, 0), e.p.k); else node(this.extra(id, a.s === 'W' ? 1 : 2), 1);
+        const e = this.el(id), k = ({ MOTOR: { T: 0, W: 1, TH: 2 }, STEP: { W: 2, TH: 3 }, SERVO: { TH: 0 } }[e.m] || {})[a.s]; if (k === undefined) throw new Err(`${a.s}(${id}) is not available. Speed W, angle TH and torque T work on motors.`);
+        node(this.extra(id, k), a.s === 'T' ? e.p.k : 1);
       }
       return { re, im };
     }
@@ -169,6 +169,11 @@
         if (a.v !== undefined) { const re = new Float64Array(n).fill(a.v); return { re, im: cx ? new Float64Array(n) : null }; }
         if (a.time) { if (this.kind !== 'tran') throw new Err('t is available in time runs only.'); return { re: Float64Array.from(this.t) }; }
         if (a.s) return this.raw(a);
+        if (a.f === 'integ' || a.f === 'deriv') {
+          if (cx || this.kind === 'dc') throw new Err(`${a.f}(…) works in time runs and sweeps.`); const y = ev(a.args[0]).re, X = this.x(), re = new Float64Array(n);
+          if (a.f === 'integ') for (let i = 1; i < n; i++) re[i] = re[i - 1] + (y[i] + y[i - 1]) / 2 * (X[i] - X[i - 1]); else for (let i = 0; i < n; i++) { const p = Math.max(0, i - 1), q = Math.min(n - 1, i + 1); re[i] = (y[q] - y[p]) / (X[q] - X[p]); }
+          return { re };
+        }
         if (a.f) { if (cx) throw new Err(`${a.f}(…) is not available in a frequency plot.`); const A = a.args.map(ev), re = new Float64Array(n); for (let i = 0; i < n; i++) re[i] = FN[a.f](...A.map(z => z.re[i])); return { re }; }
         const x = ev(a.a), y = ev(a.b), re = new Float64Array(n), im = cx ? new Float64Array(n) : null;
         for (let i = 0; i < n; i++) {
@@ -196,7 +201,7 @@
     if (mode === 'dc') { const s = new CB.Sim(comp.els, comp.nn).op(), np = comp.els.reduce((a, e) => a + e.n.length, 0), C = new Float64Array(np); s.currents(C, 0); return new Result({ kind: 'dc', X: s.x.slice(), C, N: s.N, np, n: 1, sx: [0], d: s.els.map(e => e.d) }, comp, label); }
     if (mode === 'tran') {
       const stop = num(S.stop, 'Stop time'); if (stop <= 0) throw new Err('The stop time must be greater than zero.');
-      let f = 0, td = Infinity; for (const e of comp.els) { if (e.m === 'V' || e.m === 'I') f = Math.max(f, CB.topFreq(e.p)); if (e.m === 'TLINE') td = Math.min(td, e.p.td); }
+      let f = 0, td = Infinity; for (const e of comp.els) { if (e.m === 'V' || e.m === 'I') f = Math.max(f, CB.topFreq(e.p)); if (e.m === 'V3') f = Math.max(f, e.p.freq); if (e.m === 'SERVO') f = Math.max(f, 500); if (e.m === 'TLINE') td = Math.min(td, e.p.td); }
       let dt = Math.min(stop / (comp.els.some(e => e.m === 'EXP') ? 5000 : 2000), f ? 1 / (40 * f) : Infinity, td / 8); if (String(S.step || '').trim()) dt = Math.min(num(S.step, 'Time step'), td / 2);
       let n = Math.ceil(stop / dt - 1e-6); const lim = 60000;
       if (n > lim) { if (stop / lim * f > 0.1 || stop / lim > td / 2) throw new Err(`The stop time is too long for a ${CB.fmt(f, 'Hz')} signal. Try ${CB.fmt(100 / f, 's')} or less.`); n = lim; }
@@ -251,7 +256,7 @@
     const c = CB.blank(); if (!o || typeof o !== 'object') throw new Err('This file is not a circuit.');
     c.title = String(o.title || c.title).slice(0, 120); c.desc = String(o.desc || '').slice(0, 2000);
     const I = v => Math.max(-2000, Math.min(2000, Math.round(+v || 0))), seen = new Set();
-    for (const p of (o.parts || []).slice(0, 600)) { if (!Object.prototype.hasOwnProperty.call(CB.parts, p.t)) continue; const id = String(p.id).replace(/[^\w~]/g, '').slice(0, 24) || CB.nextId(c, p.t); if (seen.has(id)) continue; seen.add(id); const q = {}; for (const d of CB.parts[p.t].params) if (p.p && d.k in p.p) { const v = p.p[d.k]; if (d.type === 'select' && !d.opts.some(z => z[0] === v)) continue; q[d.k] = typeof v === 'boolean' ? v : String(v).slice(0, 200); } c.parts.push({ id, t: p.t, x: I(p.x), y: I(p.y), r: I(p.r) & 3, f: p.f ? 1 : 0, p: q }); }
+    for (const p of (o.parts || []).slice(0, 600)) { if (!Object.prototype.hasOwnProperty.call(CB.parts, p.t)) continue; const id = String(p.id).replace(/[^\w~]/g, '').slice(0, 24) || CB.nextId(c, p.t); if (seen.has(id)) continue; seen.add(id); const q = {}; for (const d of CB.parts[p.t].params) if (p.p && d.k in p.p) { const v = p.p[d.k]; if (d.type === 'select' && !d.opts.some(z => z[0] === v)) continue; if (d.type === 'preset' && v && !Object.prototype.hasOwnProperty.call(CB.parts[p.t].models, v)) continue; q[d.k] = typeof v === 'boolean' ? v : String(v).slice(0, 200); } c.parts.push({ id, t: p.t, x: I(p.x), y: I(p.y), r: I(p.r) & 3, f: p.f ? 1 : 0, p: q }); }
     c.wires = (o.wires || []).slice(0, 3000).map(w => [0, 1, 2, 3].map(k => I(w[k]))).filter(w => w[0] === w[2] || w[1] === w[3]);
     c.sig = (o.sig || []).map(s => String(s).slice(0, 120)).slice(0, 12); for (const k in c.sim) if (o.sim && k in o.sim) c.sim[k] = String(o.sim[k]).slice(0, 80);
     if (!['dc', 'tran', 'ac', 'sweep'].includes(c.sim.mode)) c.sim.mode = 'tran';
@@ -282,12 +287,13 @@
           if (q.wave === 'fm') s = `SFFM(${g(q.off)} ${g(q.amp)} ${g(q.freq)} ${g(q.dev / q.fm)} ${g(q.fm)})`;
           if (s === null) { skip.push(e.id); break; } out.push(`${id(e.m, e.id)} ${n[0]} ${n[1]} ${s}${q.ac ? ' AC ' + g(q.ac) : ''}`); break;
         }
-        case 'D': out.push(`${id('D', e.id)} ${n[0]} ${n[1]} MD${e.id}`); mod.push(`.model MD${e.id} D(IS=${g(q.is)} N=${g(q.n)}${q.bv ? ` BV=${g(q.bv)} IBV=5m` : ''})`); break;
+        case 'D': out.push(`${id('D', e.id)} ${n[0]} ${n[1]} MD${e.id}`); mod.push(`.model MD${e.id} D(IS=${g(q.is)} N=${g(q.n)}${q.rs ? ` RS=${g(q.rs)}` : ''}${q.bv ? ` BV=${g(q.bv)} IBV=5m` : ''})`); break;
         case 'BJT': out.push(`${id('Q', e.id)} ${n.join(' ')} MQ${e.id}`); mod.push(`.model MQ${e.id} ${q.pnp ? 'PNP' : 'NPN'}(IS=${g(q.is)} BF=${g(q.bf)} BR=1 VAF=${g(q.va)} CJE=${g(q.cbe)} CJC=${g(q.cbc)})`); break;
-        case 'MOS': out.push(`${id('M', e.id)} ${n.join(' ')} ${n[2]} MM${e.id} W=1u L=1u`); mod.push(`.model MM${e.id} ${q.pmos ? 'PMOS' : 'NMOS'}(VTO=${g(q.pmos ? -q.vt : q.vt)} KP=${g(q.k)} LAMBDA=${g(q.lam)})`); break;
+        case 'MOS': if (q.jf) { out.push(`${id('J', e.id)} ${n.join(' ')} MJ${e.id}`); mod.push(`.model MJ${e.id} ${q.pmos ? 'PJF' : 'NJF'}(VTO=${g(q.vt)} BETA=${g(q.k / 2)} LAMBDA=${g(q.lam)})`); break; }
+          out.push(`${id('M', e.id)} ${n.join(' ')} ${n[2]} MM${e.id} W=1u L=1u`); mod.push(`.model MM${e.id} ${q.pmos ? 'PMOS' : 'NMOS'}(VTO=${g(q.pmos ? -q.vt : q.vt)} KP=${g(q.k)} LAMBDA=${g(q.lam)})`); break;
         case 'VCVS': out.push(`${id('E', e.id)} ${n[2]} ${n[3]} ${n[0]} ${n[1]} ${g(q.g)}`); break;
         case 'VCCS': out.push(`${id('G', e.id)} ${n[2]} ${n[3]} ${n[0]} ${n[1]} ${g(q.g)}`); break;
-        case 'OPA': out.push(`E${e.id} ${n[2]} 0 ${n[0]} ${n[1]} ${g(q.gain)}`); break;
+        case 'OPA': case 'OPS': out.push(`E${e.id} ${n[2]} 0 ${n[0]} ${n[1]} ${g(q.gain)}`); break;
         case 'TLINE': out.push(`${id('T', e.id)} ${n[0]} ${n[2]} ${n[1]} ${n[2]} Z0=${g(q.z0)} TD=${g(q.td)}`); break;
         case 'XFMR': out.push(`L${e.id}p ${n[0]} ${n[1]} ${g(q.l)}`, `L${e.id}s ${n[2]} ${n[3]} ${g(q.l * q.ratio * q.ratio)}`, `K${e.id} L${e.id}p L${e.id}s 0.9995`); break;
         default: skip.push(e.id);
@@ -303,7 +309,7 @@
    *  Points that do not line up are joined with a corner, horizontal first (put ~ in front for vertical first). */
   CB.build = function (o) {
     const c = Object.assign(CB.blank(), { title: o.title, desc: o.desc || '', sig: o.sig || [], sim: Object.assign(CB.newSim(), o.sim) });
-    for (const [id, t, x, y, r, p, f] of o.parts) c.parts.push({ id, t, x, y, r: r || 0, f: f ? 1 : 0, p: Object.assign({}, p) });
+    for (const [id, t, x, y, r, p, f] of o.parts) { const q = { id, t, x, y, r: r || 0, f: f ? 1 : 0, p: {} }; if (p && p.model) CB.setModel(q, p.model); Object.assign(q.p, p); c.parts.push(q); }
     const pt = s => { if (/^-?\d+,-?\d+$/.test(s)) return s.split(',').map(Number); const [id, k] = s.split('.'); const p = c.parts.find(q => q.id === id); if (!p) throw new Error(o.title + ': no part ' + id); const v = CB.pins(p)[+(k || 0)]; if (!v) throw new Error(o.title + ': no pin ' + s); return v; };
     for (const w of o.wires || []) {
       let a = null; for (let s of w.split(/\s+/)) { const v = s[0] === '~'; if (v) s = s.slice(1); const b = pt(s); if (a) { if (a[0] === b[0] || a[1] === b[1]) c.wires.push([...a, ...b]); else { const m = v ? [a[0], b[1]] : [b[0], a[1]]; c.wires.push([...a, ...m], [...m, ...b]); } } a = b; }

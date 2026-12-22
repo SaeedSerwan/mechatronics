@@ -24,7 +24,7 @@
         const q = this.c.parts.find(p => p.id === this.c.sim.sid), u = q && CB.parts[q.t].params.find(z => z.k === this.c.sim.sk); this.plot.set(T, { unit: this.mode === 'ac' || spec ? 'Hz' : this.mode === 'sweep' ? u.unit : 's', log: this.mode === 'ac', max: spec ? d.fmax : undefined, floor: 80 });
         this.el.querySelector('.leg').innerHTML = T.map(t => `<span><i style="background:${t.color}"></i>${esc(t.name)}</span>`).join('');
       }
-      this.el.querySelector('.reads').innerHTML = (d.read || []).map(([l, e, u]) => { let v; if (typeof e === 'function') v = e(r, this.c); else { const y = r.get(e).re; v = y[y.length - 1]; } return `<span>${l} <b>${typeof v === 'string' ? v : CB.fmt(v, u, 3)}</b></span>`; }).join('');
+      this.el.querySelector('.reads').innerHTML = (d.read || []).map(([l, e, u]) => { let v; if (typeof e === 'function') v = e(r, this.c); else { const y = r.get(e).re; v = y[y.length - 1]; } return `<span>${l} <b>${typeof v === 'string' ? v : CB.fmt(Math.abs(v) < 1e-10 ? 0 : v, u, 3)}</b></span>`; }).join('');
       const b = CB.bounds(this.c); this.box = `${b[0] - 6} ${b[1] - 6} ${b[2] - b[0] + 12} ${b[3] - b[1] + 12}`; this.paint(0); CB.toLink(this.c).then(h => { this.el.querySelector('.acts a').href = 'bench.html#c=' + h; });
     }
     paint(dt) {

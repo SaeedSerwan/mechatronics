@@ -19,7 +19,7 @@ c = ex('sallen'); { const g = CB.probe(c).gain('V(out)', 1000); c.sim.stop = '20
 // diode: I = Is exp(V/nVt)
 c = mk([['V1', 'BAT', 0, 0, 0, { v: '0.6' }], ['D1', 'D', 6, 0, 1]], ['V1.0 D1.0', 'D1.1 V1.1']); ok('diode law', CB.probe(c).dc('I(D1)'), 1e-14 * (Math.exp(0.6 / 0.025852) - 1), 1e-4);
 // transistor currents obey Kirchhoff
-c = ex('ce'); { const r = CB.run(c, 'dc')[0], o = r.off.Q1, s = r.C[o] + r.C[o + 1] + r.C[o + 2]; ok('BJT currents sum to zero', 1 + s, 1, 1e-9); ok('BJT beta', r.C[o] / r.C[o + 1], 200, 0.12); }
+c = ex('ce'); { const r = CB.run(c, 'dc')[0], o = r.off.Q1, s = r.C[o] + r.C[o + 1] + r.C[o + 2]; ok('BJT currents sum to zero', 1 + s, 1, 1e-9); ok('BJT beta', r.C[o] / r.C[o + 1], 256, 0.12); }
 // op-amp gain and bandwidth
 a = CB.probe(ex('inv')); ok('inverting gain', a.gain('V(out)', 100), 10, 2e-3); ok('gain-bandwidth', a.gain('V(out)', 1e6 / 11), 10 / Math.SQRT2, 5e-3);
 // 555: 0.693 (R1 + 2 R2) C
@@ -36,7 +36,33 @@ a = CB.probe(ex('am')); ok('AM sideband', a.line('V(am)', 19000), 0.4, 0.01);
 a = CB.probe(ex('supply')); ok('regulator', a.at('V(out)', 0.1), 5, 5e-3); a = CB.probe(ex('stair')); ok('DAC step 7', a.at('V(out)', 7.25e-3, '32m'), 5 * 8 / 16, 0.01);
 a = CB.probe(ex('math')); ok('math source', a.span('V(out)', 0, 4e-3).hi, 4, 1e-3); ok('strain bridge', (() => { const r = CB.run(ex('strain'), 'dc')[0]; return r.get('V(out)').re[0]; })(), 0.5, 2e-3);
 
+// new parts
+ok('stepper: one full step', (() => { const k = CB.build({ title: 's', parts: [['VA', 'VS', 0, 0, 0, { wave: 'bits', amp: '5', freq: '50', polar: true, bits: '1100' }], ['VB', 'VS', 0, 10, 0, { wave: 'bits', amp: '5', freq: '50', polar: true, bits: '0110' }], ['M', 'STEP', 12, 4], ['G1', 'GND', 0, 3], ['G2', 'GND', 0, 13]], wires: ['VA.0 4,-3 4,1 M.0', 'VA.1 5,3 M.1', 'VB.0 5,7 5,5 M.2', 'VB.1 7,13 7,7 M.3'], sim: { stop: '0.4' } }), q = CB.probe(k); return (q.at('TH(M)', 0.39) - q.at('TH(M)', 0.19)) * 180 / Math.PI; })(), 18, 0.01);
+ok('three-phase line voltage', (() => { const k = CB.build({ title: '3', parts: [['V', 'V3', 0, 0], ['RA', 'R', 8, -2], ['RB', 'R', 8, 0], ['RC', 'R', 8, 2], ['G1', 'GND', 0, 6], ['a', 'PROBE', 4, -2], ['b', 'PROBE', 4, 0]], wires: ['V.0 RA.0', 'V.1 RB.0', 'V.2 RC.0', 'RA.1 14,-2 14,0 RB.1', '14,0 14,2 RC.1', 'V.3 G1.0'], sim: { stop: '40m' } }); return CB.probe(k).span('V(a,b)', 0, 0.04).hi; })(), 230 * Math.sqrt(6), 1e-3);
+ok('integral of a current', (() => { const k = ex('rc'), r = CB.run(k, 'tran')[0], y = r.get('integ(I(C1))').re; return y[r.n - 1]; })(), 5e-6, 5e-3);
+
+// automatic measurements
+{ const k = ex('msd'), r = CB.run(k, 'tran')[0], m = CB.stepInfo(r.t, r.get('V(x)').re, 0, 5), z = 0.1; ok('measured overshoot', m.over, 100 * Math.exp(-Math.PI * z / Math.sqrt(1 - z * z)), 0.02); }
+{ const k = ex('rc'); k.sim.stop = '12m'; const r = CB.run(k, 'tran')[0], m = CB.stepInfo(r.t, r.get('V(vc)').re, 0, 0.012); ok('measured rise time of RC', m.rise, Math.log(9) * 1e-3, 0.01); ok('measured settling of RC', m.settle, Math.log(50) * 1e-3, 0.02); }
+{ const k = ex('lowpass'), r = CB.run(k, 'ac')[0], g = r.get('V(out)'), db = g.re.map((v, i) => 20 * Math.log10(Math.hypot(v, g.im[i]))); ok('measured cut-off', CB.band(r.f, db, 0, 1e9).hi, 994.7, 2e-3); }
+{ const k = CB.build({ title: 'sq', parts: [['V1', 'VS', 0, 0, 0, { wave: 'square', amp: '1', freq: '1k' }], ['R1', 'R', 6, 0, 1], ['G1', 'GND', 0, 3], ['o', 'PROBE', 6, -3]], wires: ['V1.0 R1.0', 'R1.1 V1.1'], sim: { stop: '20m' } }), r = CB.run(k, 'tran')[0], F = CB.fft(r.get('V(o)').re, r.dt); ok('THD of a square wave, to the 9th', CB.thd(F.f, F.m), 100 * Math.sqrt(1 / 9 + 1 / 25 + 1 / 49 + 1 / 81), 0.03); }
+
+// the checker: sound examples are clean, broken ones are recognised
+for (const e of CB.examples) { n++; const q = CB.check(e.make()).filter(o => o.level !== 'tip'); if (q.length) { bad++; console.log('FAIL checker on', e.id, q.map(o => o.text)); } }
+const finds = (name, id, change, re) => { n++; const k = ex(id); change(k); const q = CB.check(k); if (!q.some(o => re.test(o.text))) { bad++; console.log('FAIL checker misses', name, q.map(o => o.text)); } }, par = (k, id) => k.parts.find(p => p.id === id);
+finds('missing ground', 'divider', k => { k.parts = k.parts.filter(p => p.t !== 'GND'); }, /no ground/);
+finds('loose pin', 'divider', k => { k.wires = k.wires.slice(1); }, /not connected/);
+finds('short circuit', 'divider', k => { k.wires.push([0, -3, -3, -3], [-3, -3, -3, 3], [-3, 3, 0, 3]); }, /short-circuited/);
+finds('reversed LED', '555', k => { par(k, 'D1').r = 3; }, /wrong way round/);
+finds('LED current', '555', k => { par(k, 'R3').p.r = '10'; }, /LEDs allow/);
+finds('hot resistor', 'divider', k => { par(k, 'R1').p.r = '10'; par(k, 'R2').p.r = '20'; }, /overheat/);
+finds('missing flyback diode', 'relay', k => { k.parts = k.parts.filter(p => p.id !== 'D1'); }, /no diode across/);
+finds('swapped op-amp inputs', 'inv', k => { const u = par(k, 'U1'); u.r = 0; u.f = 0; }, /\+ input only/);
+finds('clipping', 'inv', k => { par(k, 'V1').p.amp = '3'; }, /clipped/);
+finds('weak relay drive', 'relay', k => { par(k, 'V1').p.v = '2'; }, /never switches/);
+finds('floating part', 'envelope', k => { k.parts.push({ id: 'R9', t: 'R', x: 40, y: 0, r: 1, f: 0, p: {} }, { id: 'V9', t: 'BAT', x: 34, y: 0, r: 0, f: 0, p: {} }); k.wires.push([34, -3, 40, -3], [34, 3, 40, 3]); }, /direct-current path/);
+
 for (const e of CB.examples) { const k = e.make(); for (const m of new Set([k.sim.mode, 'dc'])) { n++; try { for (const r of CB.run(k, m)) for (const s of CB.signals(k)) if (r.get(s).re.some(v => !isFinite(v))) throw new Error('not finite: ' + s); } catch (x) { bad++; console.log('FAIL example', e.id, m, x.message); } } }
-for (const L of CB.lessons) for (const b of L.body) if (b.demo) { n++; const d = b.demo; try { const k = d.build ? CB.build(d.build) : ex(d.ex); for (const q of d.knobs || []) for (const v of [q.lo, q.hi]) { const [id, key] = q.at.split('.'); const r = CB.run(CB.withVal(k, id, key, String(v)), d.mode || 'tran')[0]; for (const s of d.sig || []) r.get(s); } } catch (x) { bad++; console.log('FAIL lesson', L.id, x.message); } }
+for (const L of CB.lessons) for (const b of L.body) if (b.demo) { n++; const d = b.demo; try { const k = d.build ? CB.build(d.build) : ex(d.ex); for (const q of d.knobs || []) for (const v of [q.lo, q.hi]) { let m = k; for (const at of [].concat(q.at)) { const [id, key] = at.split('.'); m = CB.withVal(m, id, key, q.map ? q.map(v) : String(v)); } const r = CB.run(m, d.mode || 'tran')[0]; for (const s of d.sig || []) r.get(s); } } catch (x) { bad++; console.log('FAIL lesson', L.id, x.message); } }
 for (const L of CB.labs) for (const s of L.steps) if (s.q) { n++; const w = typeof s.q.ans === 'function' ? s.q.ans(CB.probe(ex(L.ex))) : s.q.ans; if (!isFinite(w)) { bad++; console.log('FAIL lab', L.id); } }
 console.log(`${n - bad} of ${n} checks passed`); process.exit(bad ? 1 : 0);

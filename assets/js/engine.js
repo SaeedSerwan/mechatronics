@@ -92,6 +92,12 @@
   }
   const lohi = (s, e, v, vh) => v > vh * (e.dprev(v) ? 0.45 : 0.55);
 
+  /** breakdown between the main terminals of a transistor: 5 mA at bv, steep above it */
+  function avalanche(s, e, slot, p, n, bv) {
+    const nvt = 0.15, w = pnjz(s, e, slot, s.v(e, p) - s.v(e, n), nvt, bv), x = (w - bv) / nvt; if (x < -40) return;
+    const g = 5e-3 * dex(x) / nvt, i = 5e-3 * ex(x); G(s, e, p, n, g); I(s, e, p, n, i - g * w);
+  }
+
   /* --------------------------------------------------------------- models
    * pins: number of terminals. x: extra unknowns. q: number of stored states.
    * Terminal numbers below pins are pins; the numbers after them are the extra unknowns. */
@@ -115,7 +121,13 @@
       if (s.acB && e.p.ac) { s.acB(e, 0, -e.p.ac, 0); s.acB(e, 1, e.p.ac, 0); }
     } },
     D: { pins: 2, nl: true, stamp(s, e) {
-      junction(s, e, 0, 0, 1, e.p.is, e.p.n * VT);
+      const Is = e.p.is, nv = e.p.n * VT, rs = e.p.rs || 0;
+      if (rs > 0) {                                                     // series resistance: solve vj + rs·i(vj) = v inside the part
+        const v = pnjlim(s, e, 0, s.v(e, 0) - s.v(e, 1), nv, Is); let u = v <= 0 ? v : Math.min(v, nv * Math.log(1 + v / (rs * Is)));
+        for (let k = 0; k < 60; k++) { const f = u + rs * Is * (ex(u / nv) - 1) - v, d = f / (1 + rs * Is * dex(u / nv) / nv); u -= d; if (Math.abs(d) < 1e-12 * (1 + Math.abs(u))) break; }
+        const gj = Is * dex(u / nv) / nv, g = gj / (1 + rs * gj) + GMIN, i = Is * (ex(u / nv) - 1) + GMIN * v; G(s, e, 0, 1, g); I(s, e, 0, 1, i - g * v);
+      } else junction(s, e, 0, 0, 1, Is, nv);
+      if (e.p.iph) I(s, e, 1, 0, e.p.iph * s.scale);
       if (e.p.bv) {                                                     // reverse breakdown, 5 mA at the rated voltage
         const nvt = VT, Is = 5e-3 * Math.exp(-e.p.bv / nvt);
         const w = pnjz(s, e, 1, s.v(e, 1) - s.v(e, 0), nvt, e.p.bv);
@@ -136,6 +148,7 @@
       };
       put(0, ic, cbe, cbc); put(1, ib, bbe, bbc); put(2, -ic - ib, -cbe - bbe, -cbc - bbc);
       cap(s, e, 0, 1, 2, p.cbe); cap(s, e, 1, 1, 0, p.cbc);
+      if (p.bv) p.pnp ? avalanche(s, e, 2, 2, 0, p.bv) : avalanche(s, e, 2, 0, 2, p.bv);
     }, save(s, e) { capq(s, e, 0, 1, 2); capq(s, e, 1, 1, 0); } },
     MOS: { pins: 3, nl: true, q: 2, stamp(s, e) {                       // pins: drain, gate, source
       const p = e.p, sg = p.pmos ? -1 : 1;
@@ -151,9 +164,10 @@
       gd += 1e-11; i += 1e-11 * vds;
       s.A(e, d, 1, gm); s.A(e, d, so, -gm - gd); s.A(e, d, d, gd); s.A(e, so, 1, -gm); s.A(e, so, so, gm + gd); s.A(e, so, d, -gd);
       const eq = sg * (i - gm * vgs - gd * vds); s.B(e, d, -eq); s.B(e, so, eq);
-      if (p.jf) { junction(s, e, 0, 1, 2, 1e-14, VT); junction(s, e, 1, 1, 0, 1e-14, VT); }        // JFET: gate junctions
+      if (p.jf) { if (p.pmos) { junction(s, e, 0, 2, 1, 1e-14, VT); junction(s, e, 1, 0, 1, 1e-14, VT); } else { junction(s, e, 0, 1, 2, 1e-14, VT); junction(s, e, 1, 1, 0, 1e-14, VT); } }        // JFET: gate junctions
       else if (p.pmos) junction(s, e, 0, 0, 2, 1e-13, VT); else junction(s, e, 0, 2, 0, 1e-13, VT);   // body diode
       cap(s, e, 0, 1, 2, p.cgs); cap(s, e, 1, 1, 0, p.cgd);
+      if (p.bv) p.pmos ? avalanche(s, e, 2, 2, 0, p.bv) : avalanche(s, e, 2, 0, 2, p.bv);
     }, save(s, e) { capq(s, e, 0, 1, 2); capq(s, e, 1, 1, 0); } },
     OPA: { pins: 3, x: 1, q: 1, nl: true, stamp(s, e) {                 // +, −, out: gain, bandwidth, slew rate, rails
       const p = e.p, GB = TAU * p.gbw, w = p.sr / GB, vd = s.v(e, 0) - s.v(e, 1), y = s.v(e, 2);
@@ -163,12 +177,46 @@
       s.A(e, 3, 2, s.a / GB + 1 / p.gain + kp); s.A(e, 3, 0, -g); s.A(e, 3, 1, g);
       s.B(e, 3, -s.h[e.st] / GB + kp * (y - over) + f - g * vd);
     }, save(s, e) { s.q[e.st] = s.v(e, 2); } },
+    OPS: { pins: 5, x: 1, q: 1, nl: true, stamp(s, e) {                 // +, −, out, V+, V−: the supply pins set the limits and carry the load current
+      const p = e.p, GB = TAU * p.gbw, w = p.sr / GB, vd = s.v(e, 0) - s.v(e, 1), y = s.v(e, 2), hi = s.v(e, 3) - p.hp, lo = s.v(e, 4) + p.hn, i = s.v(e, 5);
+      const th = Math.tanh(vd / w), g = Math.max(1 - th * th, 1e-7), f = w * th, up = y > hi, dn = !up && y < lo, kp = up || dn ? 10 : 0;
+      s.A(e, 2, 5, 1); s.A(e, i < 0 ? 3 : 4, 5, -1); I(s, e, 3, 4, p.iq);
+      s.A(e, 5, 2, s.a / GB + 1 / p.gain + kp); s.A(e, 5, 0, -g); s.A(e, 5, 1, g);
+      if (up) s.A(e, 5, 3, -kp); if (dn) s.A(e, 5, 4, -kp);
+      s.B(e, 5, -s.h[e.st] / GB + (up ? -kp * p.hp : dn ? kp * p.hn : 0) + f - g * vd);
+    }, save(s, e) { s.q[e.st] = s.v(e, 2); } },
     CMP: { pins: 3, x: 1, d: 0, stamp(s, e) { vout(s, e, 2, 3); s.A(e, 3, 3, -50); s.B(e, 3, e.d ? e.p.vp : e.p.vn); },
       event(s, e) { const v = s.v(e, 0) - s.v(e, 1); return v > (e.d ? -e.p.hys / 2 : e.p.hys / 2) ? 1 : 0; } },
     SW: { pins: 2, stamp(s, e) {
-      let on = e.p.on; if (e.p.at > 0 && s.ts >= e.p.at) on = !on;
+      let on = e.p.on; if (e.p.at > 0 && s.ts >= e.p.at && !(e.p.back > 0 && s.ts >= e.p.back)) on = !on;
       G(s, e, 0, 1, on ? 1 / 0.01 : 1e-10);
+    }, edge: (p, t) => p.at > t * (1 + 1e-9) ? p.at : p.back > t * (1 + 1e-9) ? p.back : Infinity },
+    MSW: { pins: p => 1 + p.ways, stamp(s, e) {                         // common, then the contacts
+      let k = e.p.pos; if (e.p.at > 0 && s.ts >= e.p.at) k = k % e.p.ways + 1; for (let j = 1; j <= e.p.ways; j++) G(s, e, 0, j, j === k ? 100 : 1e-10);
     }, edge: (p, t) => p.at > t * (1 + 1e-9) ? p.at : Infinity },
+    BRIDGE: { pins: 4, nl: true, stamp(s, e) {                          // AC, AC, +, −
+      const n = e.p.n * VT, Is = e.p.is; junction(s, e, 0, 0, 2, Is, n); junction(s, e, 1, 1, 2, Is, n); junction(s, e, 2, 3, 0, Is, n); junction(s, e, 3, 3, 1, Is, n);
+    } },
+    V3: { pins: 4, x: 3, stamp(s, e) {                                  // three-phase source: A, B, C, neutral
+      for (let k = 0; k < 3; k++) { s.A(e, k, 4 + k, 1); s.A(e, 3, 4 + k, -1); s.A(e, 4 + k, k, 1); s.A(e, 4 + k, 3, -1); s.A(e, 4 + k, 4 + k, -1e-3); s.B(e, 4 + k, s.scale * e.p.amp * Math.sin(TAU * (e.p.freq * s.ts - k / 3))); }
+    } },
+    STEP: { pins: 4, x: 4, q: 4, nl: true, stamp(s, e) {                // A+, A−, B+, B−; currents iA, iB, speed, angle
+      const p = e.p, A = 4, B = 5, w = 6, th = 7, ia = s.v(e, A), ib = s.v(e, B), W = s.v(e, w), N = p.teeth, x = N * s.v(e, th), sn = Math.sin(x), cs = Math.cos(x), K = p.k;
+      s.A(e, 0, A, 1); s.A(e, 1, A, -1); s.A(e, 2, B, 1); s.A(e, 3, B, -1);
+      // back-EMF: −K ω sin(Nθ) and K ω cos(Nθ)
+      s.A(e, A, 0, 1); s.A(e, A, 1, -1); s.A(e, A, A, -p.r - p.l * s.a); s.A(e, A, w, K * sn); s.A(e, A, th, K * W * cs * N); s.B(e, A, p.l * s.h[e.st] + K * W * cs * x);
+      s.A(e, B, 2, 1); s.A(e, B, 3, -1); s.A(e, B, B, -p.r - p.l * s.a); s.A(e, B, w, -K * cs); s.A(e, B, th, K * W * sn * N); s.B(e, B, p.l * s.h[e.st + 1] + K * W * sn * x);
+      if (s.dc) { s.A(e, w, w, 1); s.A(e, th, th, 1); return; }
+      const dT = (-ia * cs - ib * sn) * K, fr = Math.tanh(W / 0.05), df = (1 - fr * fr) / 0.05;   // torque K(−iA sin + iB cos)
+      s.A(e, w, w, p.j * s.a + p.b + p.tl * df); s.A(e, w, A, K * sn); s.A(e, w, B, -K * cs); s.A(e, w, th, -dT * N); s.B(e, w, -p.j * s.h[e.st + 2] - dT * x - p.tl * (fr - df * W));
+      s.A(e, th, th, s.a); s.A(e, th, w, -1); s.B(e, th, -s.h[e.st + 3]);
+    }, save(s, e) { for (let k = 0; k < 4; k++) s.q[e.st + k] = s.v(e, 4 + k); } },
+    SERVO: { pins: 3, x: 1, q: 1, d: 0, nl: true, stamp(s, e) {         // supply, ground, signal; angle. The width of each pulse is the command
+      const th = 3, x = s.v(e, th), T = e.tgt || 0, on = s.v(e, 0) - s.v(e, 1) > 3, k = 40, m = e.p.speed; let r = k * (T - x), g = k; if (!on) r = g = 0; else if (r > m) { r = m; g = 0; } else if (r < -m) { r = -m; g = 0; }
+      if (s.dc) s.A(e, th, th, 1); else { s.A(e, th, th, s.a + g); s.B(e, th, r + g * x - s.h[e.st]); }
+      G(s, e, 0, 1, 1e-6); if (on) I(s, e, 0, 1, 0.01 + 0.24 * Math.abs(r) / m);
+    }, save(s, e) { s.q[e.st] = s.v(e, 3); }, event(s, e) { return s.v(e, 2) - s.v(e, 1) > (e.d ? 1.2 : 1.8) ? 1 : 0; },
+    commit(s, e) { if (e.d) e.t0 = s.t; else if (e.t0 !== undefined && s.mode === 'tran') { const w = s.t - e.t0; if (w > 0.4e-3 && w < 2.6e-3) e.tgt = Math.max(-1, Math.min(1, (w - 1.5e-3) / 0.5e-3)) * Math.PI / 2; } } },
     VSW: { pins: 4, d: 0, stamp(s, e) { G(s, e, 0, 1, e.d ? 1 / e.p.ron : 1e-9); },
       event(s, e) { const v = s.v(e, 2) - s.v(e, 3); return v > e.p.vt + (e.d ? -0.05 : 0.05) * Math.abs(e.p.vt) ? 1 : 0; } },
     RELAY: { pins: 5, x: 1, q: 1, d: 0, stamp(s, e) {                   // coil+, coil−, common, NO, NC
@@ -223,17 +271,27 @@
       vout(s, e, 2, 7); s.A(e, 7, w, -p.kw); vout(s, e, 3, 8); s.A(e, 8, th, -p.kth);
     }, save(s, e) { s.q[e.st] = s.v(e, 4); s.q[e.st + 1] = s.v(e, 5); s.q[e.st + 2] = s.v(e, 6); },
     edge: (p, t) => p.tl && p.tlat > t * (1 + 1e-9) ? p.tlat : Infinity },
-    GATE: { pins: p => p.fn === 'NOT' ? 2 : 3, x: 1, d: 0, stamp(s, e) {
+    GATE: { pins: p => p.fn === 'NOT' || p.fn === 'BUF' ? 2 : 3, x: 1, d: 0, stamp(s, e) {
       const o = e.np - 1; vout(s, e, o, e.np); s.A(e, e.np, e.np, -50); s.B(e, e.np, e.d ? e.p.vh : 0);
     }, event(s, e) {
-      const one = k => { const v = s.v(e, k); const b = v > e.p.vh * (e.mem[k] ? 0.45 : 0.55); e.mem[k] = b; return b; };
+      const one = k => { const v = s.v(e, k), hy = e.p.schmitt ? 0.17 : 0.05; const b = v > e.p.vh * (e.mem[k] ? 0.5 - hy : 0.5 + hy); e.mem[k] = b; return b; };
       const a = one(0), b = e.np > 2 ? one(1) : false;
-      switch (e.p.fn) { case 'NOT': return a ? 0 : 1; case 'AND': return a && b ? 1 : 0; case 'OR': return a || b ? 1 : 0; case 'NAND': return a && b ? 0 : 1; case 'NOR': return a || b ? 0 : 1; case 'XOR': return a !== b ? 1 : 0; }
+      switch (e.p.fn) { case 'NOT': return a ? 0 : 1; case 'AND': return a && b ? 1 : 0; case 'OR': return a || b ? 1 : 0; case 'NAND': return a && b ? 0 : 1; case 'NOR': return a || b ? 0 : 1; case 'XOR': return a !== b ? 1 : 0; case 'XNOR': return a === b ? 1 : 0; case 'BUF': return a ? 1 : 0; }
       return 0;
     } },
     DFF: { pins: 4, x: 2, d: 0, stamp(s, e) {                           // D, clock, Q, not-Q. d = Q + 2 * last clock level
       const q = e.d & 1; vout(s, e, 2, 4); s.A(e, 4, 4, -50); s.B(e, 4, q ? e.p.vh : 0); vout(s, e, 3, 5); s.A(e, 5, 5, -50); s.B(e, 5, q ? 0 : e.p.vh);
     }, event(s, e) { const c0 = e.d >> 1, c = s.v(e, 1) > e.p.vh * (c0 ? 0.45 : 0.55) ? 1 : 0; const q = c && !c0 ? (s.v(e, 0) > e.p.vh / 2 ? 1 : 0) : e.d & 1; return q + 2 * c; } },
+    FF: { pins: p => p.kind === 'JK' ? 5 : 4, x: 2, d: 0, stamp(s, e) { // JK: J, clock, K, Q, not-Q; T: T, clock; SR: S, R
+      const n = e.np, q = e.d & 1, vh = e.p.vh; vout(s, e, n - 2, n); s.A(e, n, n, -50); s.B(e, n, q ? vh : 0); vout(s, e, n - 1, n + 1); s.A(e, n + 1, n + 1, -50); s.B(e, n + 1, q ? 0 : vh);
+    }, event(s, e) {
+      const vh = e.p.vh, hi = k => s.v(e, k) > vh / 2, q = e.d & 1; if (e.p.kind === 'SR') return hi(0) && !hi(1) ? 1 : hi(1) && !hi(0) ? 0 : hi(0) ? 0 : q;
+      const c0 = e.d >> 1, c = s.v(e, 1) > vh * (c0 ? 0.45 : 0.55) ? 1 : 0; let r = q; if (c && !c0) { if (e.p.kind === 'T') r = hi(0) ? 1 - q : q; else r = hi(0) ? (hi(2) ? 1 - q : 1) : hi(2) ? 0 : q; } return r + 2 * c;
+    } },
+    ADC: { pins: 5, x: 4, d: 0, stamp(s, e) { for (let k = 0; k < 4; k++) { vout(s, e, 1 + k, 5 + k); s.A(e, 5 + k, 5 + k, -50); s.B(e, 5 + k, (e.d >> k) & 1 ? e.p.vh : 0); } },
+      event(s, e) { const u = s.v(e, 0) / e.p.ref * 16; if (u > e.d - 0.05 && u < e.d + 1.05) return e.d; return Math.max(0, Math.min(15, Math.floor(u))); } },
+    MUX: { pins: 4, x: 1, d: 0, stamp(s, e) { vout(s, e, 3, 4); s.A(e, 4, 4, -50); s.B(e, 4, e.d ? e.p.vh : 0); }, event(s, e) { const h = e.p.vh / 2; return s.v(e, s.v(e, 2) > h ? 1 : 0) > h * (e.d ? 0.9 : 1.1) ? 1 : 0; } },
+    LOAD: { pins: p => p.n, stamp(s, e) { for (let k = 0; k < e.np; k++) s.A(e, k, k, 1e-9); } },   // draws no current, only displays
     T555: { pins: 8, d: 0, stamp(s, e) {                                // gnd, trig, out, reset, ctrl, thr, dis, vcc
       G(s, e, 7, 4, 1 / 5000); G(s, e, 4, 0, 1 / 10000);
       G(s, e, 2, 7, e.d ? 0.1 : 1e-9); G(s, e, 2, 0, e.d ? 1e-9 : 0.1); G(s, e, 6, 0, e.d ? 1e-9 : 0.1);
@@ -298,7 +356,7 @@
     constructor(els, nNodes) {
       this.nv = nNodes - 1; let N = this.nv, Q = 0;
       this.els = els.map(o => {
-        const m = M[o.m], e = { id: o.id, m, p: o.p, lim: [0, 0, 0], mem: [], hist: [], hp: 0, ht: 0, dprev: () => 0 };
+        const m = M[o.m], e = { id: o.id, m, p: o.p, lim: [0, 0, 0, 0], mem: [], hist: [], hp: 0, ht: 0, dprev: () => 0 };
         const get = (v, d) => typeof v === 'function' ? v(o.p) : v === undefined ? d : v;
         e.np = get(m.pins); const x = get(m.x, 0), q = get(m.q, 0);
         e.map = o.n.map(k => k - 1); for (let k = 0; k < x; k++) e.map.push(N++);
@@ -364,7 +422,7 @@
     }
     settleDC() {
       if (this.newton(120)) return;
-      const go = f => { this.x.fill(0); for (const e of this.els) e.lim = [0, 0, 0]; return f(); };
+      const go = f => { this.x.fill(0); for (const e of this.els) e.lim = [0, 0, 0, 0]; return f(); };
       const ok = go(() => { for (let g = 1e-1; g > 1e-13; g /= 10) { this.gmin = g; if (!this.newton(80)) return false; } this.gmin = GMIN; return this.newton(80); })
         || go(() => { this.gmin = GMIN; for (let k = 1; k <= 40; k++) { this.scale = k / 40; if (!this.newton(80)) return false; } return true; })
         || go(() => { this.scale = 1; this.xp = new Float64Array(this.N); for (let g = 10; g > 1e-14; g /= 1.6) { this.ptran = g; this.xp.set(this.x); if (!this.newton(60)) { this.ptran = 0; return false; } } this.ptran = 0; return this.newton(100); });
@@ -383,7 +441,7 @@
     }
     flip(commit) {                                                     // do any switching parts want to change state?
       let ch = false;
-      for (const e of this.ev) { const m = e.mem.slice(), d = e.m.event(this, e); if (d !== e.d) { ch = true; if (commit) e.d = d; } if (!commit) e.mem = m; }
+      for (const e of this.ev) { const m = e.mem.slice(), d = e.m.event(this, e); if (d !== e.d) { ch = true; if (commit) { e.d = d; if (e.m.commit) e.m.commit(this, e); } } if (!commit) e.mem = m; }
       return ch;
     }
     /** currents into every pin at the present solution */
@@ -444,7 +502,14 @@
           if (!this.flip(true)) break;
         }
         this.qd.set(this.qn); this.q0.set(this.q); xs.set(this.x);
-        return t + tiny;
+        // a few growing backward-Euler steps, so that the charge pulses of the jump are not carried into the next long step
+        const lim = Math.min(next(t), (Math.floor(t / dt + 1e-6) + 1) * dt); let u = t + tiny;
+        for (const k of [1, 4, 16, 64]) {
+          if (u + k * tiny > lim) break;
+          if (!this.step(u, k * tiny, true) || this.flip(false)) { this.x.set(xs); break; }
+          u += k * tiny; this.qd.set(this.qn); this.q0.set(this.q); xs.set(this.x);
+        }
+        return u;
       };
       xs.set(this.x); let t = restart(0); this.ts = this.t; for (const e of this.els) if (e.m.accept) { if (opts.zero) e.hist = [[-1e9, 0, 0], [0, 0, 0]]; e.m.accept(this, e); }
       record(0); let bp = next(0), h = dt, count = 0;
@@ -477,7 +542,7 @@
       }
       return { kind: 'tran', t: T, X, C, N: this.N, np, n: n + 1, dt, ms: Date.now() - t0 };
     }
-    relim(e) { e.lim = e.lim.map(() => 0); if (e.np >= 2) { const v = this.v(e, 0) - this.v(e, 1); if (e.m === M.D) e.lim = [v, -v, 0]; if (e.m === M.BJT) { const s = e.p.pnp ? -1 : 1; e.lim = [s * (this.v(e, 1) - this.v(e, 2)), s * (this.v(e, 1) - this.v(e, 0)), 0]; } if (e.m === M.MOS) e.lim = [e.p.pmos ? this.v(e, 0) - this.v(e, 2) : this.v(e, 2) - this.v(e, 0), 0, 0]; } }
+    relim(e) { e.lim = e.lim.map(() => 0); if (e.np >= 2) { const v = this.v(e, 0) - this.v(e, 1); if (e.m === M.D) e.lim = [v, -v, 0, 0]; if (e.m === M.BRIDGE) e.lim = [this.v(e, 0) - this.v(e, 2), this.v(e, 1) - this.v(e, 2), this.v(e, 3) - this.v(e, 0), this.v(e, 3) - this.v(e, 1)]; if (e.m === M.BJT) { const s = e.p.pnp ? -1 : 1; e.lim = [s * (this.v(e, 1) - this.v(e, 2)), s * (this.v(e, 1) - this.v(e, 0)), s * (this.v(e, 0) - this.v(e, 2)), 0]; } if (e.m === M.MOS) { const d = e.p.pmos ? this.v(e, 0) - this.v(e, 2) : this.v(e, 2) - this.v(e, 0); e.lim = [d, 0, -d, 0]; } } }
 
     /** freqs: array of Hz */
     ac(freqs) {

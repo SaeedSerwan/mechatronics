@@ -13,8 +13,8 @@
   <link rel="icon" type="image/svg+xml" href="assets/img/utb-logo.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/img/favicon-180.png">
-  <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/site.css">
+  <link rel="stylesheet" href="assets/css/base.css?v=2">
+  <link rel="stylesheet" href="assets/css/site.css?v=2">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -26,7 +26,7 @@
 
 <section class="head"><div class="wrap"><h1>Guide</h1><p>How to draw, simulate and measure, and what each part does.</p></div></section>
 <section class="band slim"><div class="wrap doc">
-<nav class="toc" aria-label="On this page"><a href="#first">Your first circuit</a><a href="#values">Writing values</a><a href="#runs">Four kinds of run</a><a href="#signals">Signals and measuring</a><a href="#share">Saving and sharing</a><a href="#keys">Keyboard</a><a href="#parts">All parts</a><a href="#solver">How the solver works</a><a href="#limits">Limits and credits</a></nav>
+<nav class="toc" aria-label="On this page"><a href="#first">Your first circuit</a><a href="#values">Writing values</a><a href="#runs">Four kinds of run</a><a href="#check">Check my circuit</a><a href="#signals">Signals and measuring</a><a href="#share">Saving and sharing</a><a href="#keys">Keyboard</a><a href="#parts">All parts</a><a href="#solver">How the solver works</a><a href="#limits">Limits and credits</a></nav>
 <div class="text">
 <h2 id="first">Your first circuit</h2>
 <ol><li>Open the <a href="bench.html?new">builder</a>. Click <b>DC voltage</b> in the parts list, then click on the sheet.</li><li>Place a <b>Resistor</b>, a <b>Capacitor</b> and a <b>Ground</b>. Press <kbd>R</kbd> to rotate a part.</li><li>Drag from pin to pin to draw wires. A dot shows where wires join. Wires that only cross are not connected.</li><li>Place a <b>Voltage probe</b> on the wire you want to plot.</li><li>Choose <b>Time</b> and press <b>Run</b>.</li></ol>
@@ -38,13 +38,17 @@
 <h2 id="runs">Four kinds of run</h2>
 <dl><dt>DC</dt><dd>The steady state. Voltages appear on the schematic, and voltage, current and power in a table.</dd><dt>Time</dt><dd>Signals against time, like an oscilloscope. Circuits start at rest, with capacitors empty and motors still, unless you choose to start from the DC steady state. The same run can be shown as a spectrum.</dd><dt>Frequency</dt><dd>Gain in dB and phase against frequency (Bode plot). The input is the signal generator with a level of 1 V.</dd><dt>Sweep</dt><dd>One value changes step by step, for example a supply voltage, a light level or a strain.</dd></dl>
 <p><b>Compare several values</b> repeats a run for each value in a list and draws the results together.</p>
+<h2 id="check">Check my circuit</h2>
+<p>This button looks for common mistakes: a missing ground, loose pins, short circuits, an LED the wrong way round, swapped op-amp inputs, a coil without a diode, and parts that carry more current, voltage or power than they can take. Click a result to mark the part on the sheet.</p>
+<p>The limits come from the <b>part number</b>. Select a diode, transistor or op-amp and choose one from the list. Its typical values are filled in, and you can still change them. A generic part has no limits. Resistors have a power rating of 0.25 W unless you change it.</p>
 <h2 id="signals">Signals and measuring</h2>
 <table><tr><th>Signal</th><th>Meaning</th></tr><tr><td><code>V(out)</code></td><td>Voltage at the probe or label called out</td></tr><tr><td><code>V(a,b)</code></td><td>Voltage between two of them</td></tr><tr><td><code>I(R1)</code></td><td>Current into the first pin of R1</td></tr><tr><td><code>P(R1)</code></td><td>Power taken by R1. Negative means it delivers power.</td></tr><tr><td><code>W(M1)</code>, <code>TH(M1)</code>, <code>T(M1)</code></td><td>Speed, angle and torque of a motor</td></tr></table>
-<p>Combine signals with + − * / and with abs, sqrt, ln, log10, exp, sin, cos, min and max, for example <code>V(out)/V(in)</code>.</p>
+<p>Combine signals with + − * / and with abs, sqrt, ln, log10, exp, sin, cos, min and max, for example <code>V(out)/V(in)</code>. <code>integ(P(R1))</code> gives the energy and <code>deriv(V(out))</code> the slope.</p>
 <p>Click a plot to place cursor A and hold <kbd>Shift</kbd> while clicking for cursor B. Drag across the plot to zoom and double-click to return. The table below the plot shows minimum, maximum, mean, RMS and frequency for the visible part.</p>
+<p>Choose <b>Horizontal</b> to place two level lines instead. <b>More measurements</b> adds the integral, rise time (10 to 90 %), overshoot and settling time (to 2 %) in time runs, the −3 dB points in frequency runs, and the distortion (THD) in a spectrum.</p>
 <p>A <b>Math source</b> uses the same notation inside a circuit. Its voltage follows a formula of other voltages and of the time <code>t</code>, for example <code>2*V(in)+1</code> or <code>5*sin(2*pi*50*t)</code>.</p>
 <h2 id="share">Saving and sharing</h2>
-<dl><dt>Save</dt><dd>Keeps the circuit in this browser, under its name. Open lists everything you saved.</dd><dt>Share</dt><dd>Makes a link that contains the whole circuit. Whoever opens it gets a separate copy, so it works for homework.</dd><dt>Export</dt><dd>Schematic as PNG or SVG, plot as PNG, data as CSV, a SPICE netlist for LTspice or ngspice, a printed page or PDF, a circuit file, and code to embed the circuit in Moodle.</dd></dl>
+<dl><dt>Save</dt><dd>Keeps the circuit in this browser, under its name. Open lists everything you saved.</dd><dt>Share</dt><dd>Makes a link that contains the whole circuit. Whoever opens it gets a separate copy, so it works for homework.</dd><dt>Export</dt><dd>Schematic as PNG or SVG, plot as PNG, data as CSV, a SPICE netlist for LTspice or ngspice, a circuit file, and code to embed the circuit in Moodle.</dd><dt>Report</dt><dd>Export, then Report as PDF, makes a document with your name, the circuit, the plot, the measurements and a parts list. In a lab it also holds your answers, the number of attempts and your conclusion.</dd></dl>
 <h2 id="keys">Keyboard</h2>
 <table id="keytable"><tr><th>Key</th><th>Action</th></tr><tr><td><kbd>W</kbd></td><td>Draw a wire</td></tr><tr><td><kbd>R</kbd> / <kbd>F</kbd></td><td>Rotate / mirror the selection (with nothing selected, R places a resistor and F a filter)</td></tr><tr><td><kbd>Esc</kbd></td><td>Stop drawing or placing</td></tr><tr><td><kbd>Del</kbd></td><td>Delete the selection</td></tr><tr><td><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo / redo</td></tr><tr><td><kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd> / <kbd>D</kbd></td><td>Copy / paste / duplicate</td></tr><tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>Run</td></tr><tr><td><kbd>Ctrl</kbd> + <kbd>S</kbd></td><td>Save in this browser</td></tr><tr><td>Wheel, <kbd>Space</kbd> + drag</td><td>Zoom, move the sheet</td></tr></table>
 <h2 id="parts">All parts</h2>
@@ -55,7 +59,7 @@
 <p>In a time run, each capacitor and inductor is replaced by a resistor and a source that stand for its recent history, using a second-order method called TR-BDF2. The step is shortened around switching edges. In a frequency run, the circuit is linearised at its DC point and solved with complex numbers at every frequency.</p>
 <p>A DC motor adds two mechanical equations: J dω/dt = K·i − B·ω − load, and dθ/dt = ω. The torque and the back-EMF use the same constant K.</p>
 <h2 id="limits">Limits and credits</h2>
-<ul><li>Models are simplified. There is no heating, no part tolerance and no breakdown apart from that of the Zener diode. Check data sheets before you build, and keep to laboratory safety rules with mains voltages.</li><li>Logic parts have ideal inputs and switch without delay. The noise source repeats the same sequence so that results can be compared.</li><li>AM, chirp, noise and data-bit sources, and some blocks, have no direct SPICE equivalent. The netlist export lists what it leaves out.</li></ul>
+<ul><li>Models are simplified. There is no heating and no part tolerance. Transistors and Zener diodes break down near their rated voltage, but nothing is ever destroyed. Part numbers use typical values, and real parts vary. Check data sheets before you build, and keep to laboratory safety rules with mains voltages.</li><li>Logic parts have ideal inputs and switch without delay. The noise source repeats the same sequence so that results can be compared.</li><li>AM, chirp, noise and data-bit sources, and some blocks, have no direct SPICE equivalent. The netlist export lists what it leaves out.</li></ul>
 <p>The solver, editor and symbols were written for this site and are free to use under the MIT licence. For more simulators, see <a href="https://www.falstad.com/circuit/">Falstad’s circuit simulator</a>, <a href="https://www.circuitlab.com/">CircuitLab</a>, which inspired the layout of the builder, and <a href="https://ngspice.sourceforge.io/">ngspice</a>. Circuit Bench is not connected with any of them.</p>
 </div></div></section>
 </main>
@@ -64,6 +68,6 @@
   <div><b>Author</b><p>Eng. Saeed Serwan Abdulsattar<br><a href="https://github.com/SaeedSerwan">github.com/SaeedSerwan</a></p></div>
   <div><b>More labs</b><p><a href="https://saeedserwan.github.io/regression/">Regression</a><br><a href="https://saeedserwan.github.io/unsupervised/">Unsupervised learning</a><br><a href="https://saeedserwan.github.io/reinforcementlearning/">Reinforcement learning</a><br><a href="https://saeedserwan.github.io/NeuralNetwork/">Neural networks</a></p></div>
 </div></footer>
-<script src="assets/js/units.js"></script><script src="assets/js/engine.js"></script><script src="assets/js/parts.js"></script><script src="assets/js/circuit.js"></script><script src="assets/js/render.js"></script><script src="assets/js/examples.js"></script><script src="assets/js/site.js"></script>
+<script src="assets/js/units.js?v=2"></script><script src="assets/js/engine.js?v=2"></script><script src="assets/js/parts.js?v=2"></script><script src="assets/js/circuit.js?v=2"></script><script src="assets/js/render.js?v=2"></script><script src="assets/js/examples.js?v=2"></script><script src="assets/js/site.js?v=2"></script>
 </body>
 </html>

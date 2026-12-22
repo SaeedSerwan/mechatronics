@@ -9,8 +9,8 @@
   <meta name="theme-color" content="#2b2b2e">
   <link rel="icon" type="image/svg+xml" href="assets/img/utb-logo.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
-  <link rel="stylesheet" href="assets/css/base.css">
-  <link rel="stylesheet" href="assets/css/bench.css">
+  <link rel="stylesheet" href="assets/css/base.css?v=2">
+  <link rel="stylesheet" href="assets/css/bench.css?v=2">
 </head>
 <body class="bench">
 <header class="bar">
@@ -19,7 +19,7 @@
   <div class="group">
     <button id="b-new">New</button><button id="b-open">Open</button><button id="b-save">Save</button><button id="b-share">Share</button>
     <div class="menu"><button id="b-export" aria-haspopup="true" aria-expanded="false">Export</button>
-      <div class="drop" id="export-menu" hidden><button data-x="png">Schematic as PNG</button><button data-x="svg">Schematic as SVG</button><button data-x="plot">Plot as PNG</button><button data-x="pdf">Print or PDF</button><button data-x="csv">Plot data as CSV</button><button data-x="cir">SPICE netlist</button><button data-x="json">Circuit file</button><button data-x="embed">Embed in a page</button></div></div>
+      <div class="drop" id="export-menu" hidden><button data-x="png">Schematic as PNG</button><button data-x="svg">Schematic as SVG</button><button data-x="plot">Plot as PNG</button><button data-x="pdf">Report as PDF</button><button data-x="csv">Plot data as CSV</button><button data-x="cir">SPICE netlist</button><button data-x="json">Circuit file</button><button data-x="embed">Embed in a page</button></div></div>
   </div>
   <nav><a href="lessons.html">Lessons</a><a href="examples.html">Examples</a><a href="labs.html">Labs</a><a href="guide.html">Guide</a></nav>
 </header>
@@ -27,6 +27,7 @@
   <button id="t-select" class="on" title="Select and move (Esc)">Select</button><button id="t-wire" title="Draw a wire (W)">Wire</button><button id="t-probe" title="Place a voltage probe (B)">Voltage probe</button><button id="t-iprobe" title="Click a part to plot its current (I)">Current probe</button>
   <i></i><button id="b-undo" title="Undo (Ctrl+Z)">Undo</button><button id="b-redo" title="Redo (Ctrl+Y)">Redo</button><button id="b-rot" title="Rotate (R)">Rotate</button><button id="b-flip" title="Mirror (F)">Mirror</button><button id="b-del" title="Delete (Del)">Delete</button>
   <i></i><button id="b-out" aria-label="Zoom out">−</button><button id="b-fit" title="Fit the circuit to the window">Fit</button><button id="b-in" aria-label="Zoom in">+</button>
+  <i></i><button id="b-check" class="chk-btn" title="Look for common mistakes">Check my circuit</button>
   <span class="msg" id="hint" aria-live="polite"></span>
 </div>
 <main class="work">
@@ -50,10 +51,10 @@
     <div id="error" role="alert" hidden></div>
     <div id="plot"></div>
     <div id="read"></div>
-    <form id="add"><label for="expr">Add a signal</label><input id="expr" placeholder="I(R1), P(R1), V(out)-V(in)" autocomplete="off" spellcheck="false"><button>Add</button></form>
+    <form id="add"><label for="expr">Add a signal</label><input id="expr" placeholder="I(R1), P(R1), integ(P(R1))" autocomplete="off" spellcheck="false"><button>Add</button><span class="cur"><span>Cursors</span><button type="button" id="c-x" class="on" title="Click the plot to place a vertical cursor, Shift-click for the second">Vertical</button><button type="button" id="c-y" title="Click the plot twice to place two level lines">Horizontal</button><button type="button" id="c-clear">Clear</button></span><button type="button" id="c-more" aria-pressed="false">More measurements</button></form>
   </div>
 </section>
 <dialog id="dlg"><div id="dlg-body"></div><form method="dialog"><button>Close</button></form></dialog>
-<script src="assets/js/units.js"></script><script src="assets/js/engine.js"></script><script src="assets/js/parts.js"></script><script src="assets/js/circuit.js"></script><script src="assets/js/render.js"></script><script src="assets/js/live.js"></script><script src="assets/js/plot.js"></script><script src="assets/js/examples.js"></script><script src="assets/js/labs.js"></script><script src="assets/js/bench.js"></script>
+<script src="assets/js/units.js?v=2"></script><script src="assets/js/engine.js?v=2"></script><script src="assets/js/parts.js?v=2"></script><script src="assets/js/circuit.js?v=2"></script><script src="assets/js/render.js?v=2"></script><script src="assets/js/check.js?v=2"></script><script src="assets/js/live.js?v=2"></script><script src="assets/js/plot.js?v=2"></script><script src="assets/js/examples.js?v=2"></script><script src="assets/js/labs.js?v=2"></script><script src="assets/js/bench.js?v=2"></script>
 </body>
 </html>
