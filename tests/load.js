@@ -1,0 +1,1 @@
+const path = require('path'); for (const f of ['units', 'engine', 'parts', 'circuit', 'render', 'examples', 'labs', 'lessons']) require(path.join(__dirname, '../assets/js', f + '.js')); module.exports = globalThis.CB;
