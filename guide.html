@@ -13,8 +13,8 @@
   <link rel="icon" type="image/svg+xml" href="assets/img/utb-logo.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/img/favicon-180.png">
-  <link rel="stylesheet" href="assets/css/base.css?v=2">
-  <link rel="stylesheet" href="assets/css/site.css?v=2">
+  <link rel="stylesheet" href="assets/css/base.css?v=3">
+  <link rel="stylesheet" href="assets/css/site.css?v=3">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -26,7 +26,7 @@
 
 <section class="head"><div class="wrap"><h1>Guide</h1><p>How to draw, simulate and measure, and what each part does.</p></div></section>
 <section class="band slim"><div class="wrap doc">
-<nav class="toc" aria-label="On this page"><a href="#first">Your first circuit</a><a href="#values">Writing values</a><a href="#runs">Four kinds of run</a><a href="#check">Check my circuit</a><a href="#signals">Signals and measuring</a><a href="#share">Saving and sharing</a><a href="#keys">Keyboard</a><a href="#parts">All parts</a><a href="#solver">How the solver works</a><a href="#limits">Limits and credits</a></nav>
+<nav class="toc" aria-label="On this page"><a href="#first">Your first circuit</a><a href="#values">Writing values</a><a href="#runs">Four kinds of run</a><a href="#arduino">Arduino</a><a href="#check">Check my circuit</a><a href="#signals">Signals and measuring</a><a href="#share">Saving and sharing</a><a href="#keys">Keyboard</a><a href="#parts">All parts</a><a href="#solver">How the solver works</a><a href="#limits">Limits and credits</a></nav>
 <div class="text">
 <h2 id="first">Your first circuit</h2>
 <ol><li>Open the <a href="bench.html?new">builder</a>. Click <b>DC voltage</b> in the parts list, then click on the sheet.</li><li>Place a <b>Resistor</b>, a <b>Capacitor</b> and a <b>Ground</b>. Press <kbd>R</kbd> to rotate a part.</li><li>Drag from pin to pin to draw wires. A dot shows where wires join. Wires that only cross are not connected.</li><li>Place a <b>Voltage probe</b> on the wire you want to plot.</li><li>Choose <b>Time</b> and press <b>Run</b>.</li></ol>
@@ -38,6 +38,10 @@
 <h2 id="runs">Four kinds of run</h2>
 <dl><dt>DC</dt><dd>The steady state. Voltages appear on the schematic, and voltage, current and power in a table.</dd><dt>Time</dt><dd>Signals against time, like an oscilloscope. Circuits start at rest, with capacitors empty and motors still, unless you choose to start from the DC steady state. The same run can be shown as a spectrum.</dd><dt>Frequency</dt><dd>Gain in dB and phase against frequency (Bode plot). The input is the signal generator with a level of 1 V.</dd><dt>Sweep</dt><dd>One value changes step by step, for example a supply voltage, a light level or a strain.</dd></dl>
 <p><b>Compare several values</b> repeats a run for each value in a list and draws the results together.</p>
+<h2 id="arduino">Arduino</h2>
+<p>Place an <b>Arduino Uno</b>, connect its GND pin to ground, and open <b>Sketch and serial monitor</b> below the schematic. Press Run, and the sketch runs inside the simulation. It reads the real voltages of your circuit, and its pins switch at the right moment.</p>
+<table><tr><th>Group</th><th>Available</th></tr><tr><td>Pins</td><td><code>pinMode</code>, <code>digitalWrite</code>, <code>digitalRead</code>, <code>analogRead</code>, <code>analogWrite</code>, <code>tone</code>, <code>noTone</code>, <code>pulseIn</code>, <code>shiftOut</code>, <code>attachInterrupt</code></td></tr><tr><td>Time</td><td><code>delay</code>, <code>delayMicroseconds</code>, <code>millis</code>, <code>micros</code></td></tr><tr><td>Serial</td><td><code>Serial.begin</code>, <code>print</code>, <code>println</code></td></tr><tr><td>Numbers</td><td><code>map</code>, <code>constrain</code>, <code>min</code>, <code>max</code>, <code>abs</code>, <code>random</code>, <code>round</code>, <code>sqrt</code>, <code>pow</code>, <code>sin</code> and others</td></tr><tr><td>Library</td><td><code>Servo.h</code></td></tr><tr><td>Language</td><td>Variables, arrays, functions, <code>if</code>, <code>for</code>, <code>while</code>, <code>switch</code>, <code>#define</code>, <code>String</code>. An <code>int</code> has 16 bits, as on a real Uno.</td></tr></table>
+<p>Not available: pointers, <code>struct</code> and <code>class</code>, other libraries, input through the serial monitor, and pins 0 and 1. A mistake in the sketch is reported with its line number. <code>Servo.write(0)</code> to <code>write(180)</code> uses pulses from 1 to 2 ms.</p>
 <h2 id="check">Check my circuit</h2>
 <p>This button looks for common mistakes: a missing ground, loose pins, short circuits, an LED the wrong way round, swapped op-amp inputs, a coil without a diode, and parts that carry more current, voltage or power than they can take. Click a result to mark the part on the sheet.</p>
 <p>The limits come from the <b>part number</b>. Select a diode, transistor or op-amp and choose one from the list. Its typical values are filled in, and you can still change them. A generic part has no limits. Resistors have a power rating of 0.25 W unless you change it.</p>
@@ -66,8 +70,8 @@
 <footer><div class="wrap">
   <div><b>Circuit Bench</b><p>A free circuit simulator for engineering students at the University of Technology Bahrain. It runs in the browser, and circuits stay on your computer unless you share them.</p></div>
   <div><b>Author</b><p>Eng. Saeed Serwan Abdulsattar<br><a href="https://github.com/SaeedSerwan">github.com/SaeedSerwan</a></p></div>
-  <div><b>More labs</b><p><a href="https://saeedserwan.github.io/regression/">Regression</a><br><a href="https://saeedserwan.github.io/unsupervised/">Unsupervised learning</a><br><a href="https://saeedserwan.github.io/reinforcementlearning/">Reinforcement learning</a><br><a href="https://saeedserwan.github.io/NeuralNetwork/">Neural networks</a></p></div>
+  <div><b>More labs</b><p><a href="https://saeedserwan.github.io/regression/">Regression</a><br><a href="https://saeedserwan.github.io/unsupervised/">Unsupervised learning</a><br><a href="https://saeedserwan.github.io/reinforcementlearning/">Reinforcement learning</a><br><a href="https://saeedserwan.github.io/NeuralNetwork/">Neural networks</a><br><a href="https://saeedserwan.github.io/opengl/">OpenGL Classroom</a></p></div>
 </div></footer>
-<script src="assets/js/units.js?v=2"></script><script src="assets/js/engine.js?v=2"></script><script src="assets/js/parts.js?v=2"></script><script src="assets/js/circuit.js?v=2"></script><script src="assets/js/render.js?v=2"></script><script src="assets/js/examples.js?v=2"></script><script src="assets/js/site.js?v=2"></script>
+<script src="assets/js/units.js?v=3"></script><script src="assets/js/engine.js?v=3"></script><script src="assets/js/parts.js?v=3"></script><script src="assets/js/circuit.js?v=3"></script><script src="assets/js/render.js?v=3"></script><script src="assets/js/examples.js?v=3"></script><script src="assets/js/site.js?v=3"></script>
 </body>
 </html>

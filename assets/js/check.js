@@ -4,9 +4,9 @@
   'use strict';
   const CB = root.CB = root.CB || {}, F = CB.fmt;
   /* pins that may stay open */
-  const FREE = { MOTOR: [2, 3], T555: [4], RELAY: [3, 4], DFF: [2, 3], SRL: [2, 3], TFF: [2, 3], JK: [3, 4], CNT: [1, 2, 3, 4, 5], ADC: [1, 2, 3, 4], SPDT: [1, 2], ROT: [1, 2, 3, 4], DAC: [0, 1, 2, 3], SEG: [0, 1, 2, 3] };
+  const FREE = { MOTOR: [2, 3], T555: [4], RELAY: [3, 4], DFF: [2, 3], SRL: [2, 3], TFF: [2, 3], JK: [3, 4], CNT: [1, 2, 3, 4, 5], ADC: [1, 2, 3, 4], SPDT: [1, 2], ROT: [1, 2, 3, 4], UNO: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], DAC: [0, 1, 2, 3], SEG: [0, 1, 2, 3] };
   /* which pins are joined for direct current; 'g' = held by the part itself */
-  const PATH = { C: [], XFMR: [[0, 1], [2, 3]], POT: [[0, 1, 2]], NMOS: [[0, 2]], PMOS: [[0, 2]], NPN: [[0, 1, 2]], PNP: [[0, 1, 2]], NJF: [[0, 1, 2]], PJF: [[0, 1, 2]], BRIDGE: [[0, 1, 2, 3]], VCVS: [[2, 3]], VCCS: [[2, 3]], VSW: [[0, 1]], RELAY: [[0, 1], [2, 3, 4]], MOTOR: [[0, 1], [2, 'g'], [3, 'g']], STEP: [[0, 1], [2, 3]], V3: [[0, 1, 2, 3]], SPDT: [[0, 1, 2]], ROT: [[0, 1, 2, 3, 4]], T555: [[0, 2, 4, 6, 7]], REG: [[1, 2]], TLINE: [[0, 1]], OPS: [[2, 'g'], [3, 4]], SERVO: [[0, 1]] };
+  const PATH = { C: [], XFMR: [[0, 1], [2, 3]], POT: [[0, 1, 2]], NMOS: [[0, 2]], PMOS: [[0, 2]], NPN: [[0, 1, 2]], PNP: [[0, 1, 2]], NJF: [[0, 1, 2]], PJF: [[0, 1, 2]], BRIDGE: [[0, 1, 2, 3]], VCVS: [[2, 3]], VCCS: [[2, 3]], VSW: [[0, 1]], RELAY: [[0, 1], [2, 3, 4]], MOTOR: [[0, 1], [2, 'g'], [3, 'g']], STEP: [[0, 1], [2, 3]], V3: [[0, 1, 2, 3]], SPDT: [[0, 1, 2]], ROT: [[0, 1, 2, 3, 4]], T555: [[0, 2, 4, 6, 7]], REG: [[1, 2]], TLINE: [[0, 1]], OPS: [[2, 'g'], [3, 4]], UNO: [Array.from({ length: 20 }, (_, i) => i)], SONAR: [[0, 1, 2, 3]], SERVO: [[0, 1]] };
   const PASSIVE = { R: 1, C: 1, L: 1, D: 1, Z: 1, LED: 1, POT: 1, LDR: 1, NTC: 1, RTD: 1, STR: 1, AM: 1, SW: 1, NPN: 1, PNP: 1, NMOS: 1, PMOS: 1, LAMP: 1 };
 
   CB.check = function (c) {
@@ -55,7 +55,7 @@
     if (out.some(o => o.level === 'error')) return out;
 
     /* run it and compare with the ratings */
-    const mode = c.sim && c.sim.mode === 'tran' ? 'tran' : 'dc'; let r;
+    const mode = (c.sim && c.sim.mode === 'tran') || c.parts.some(p => p.t === 'UNO') ? 'tran' : 'dc'; let r;
     try { r = CB.run(Object.assign({}, c, { sim: Object.assign({}, c.sim, { pid: '' }) }), mode)[0]; } catch (e) { add('error', e.message, 'Correct this first, then check again.', e.ids); return out; }
     const n = r.n, stat = f => { let m = 0, hi = -Infinity, lo = Infinity; for (let i = 0; i < n; i++) { const v = f(i); m += v; if (v > hi) hi = v; if (v < lo) lo = v; } return { mean: m / n, hi, lo, max: Math.max(Math.abs(hi), Math.abs(lo)) }; };
     const when = mode === 'tran' ? ' on average' : '';
@@ -73,6 +73,15 @@
         if (p.t === 'OPS') { const s = stat(k => V(3, k) - V(4, k)); if (s.hi < 1.5) add('warn', `${p.id} has no supply voltage.`, 'Connect V+ and V− to a supply. V+ must be the higher one.', [p.id]); else if (rate && rate.v && s.hi > rate.v) add('warn', `${p.id} (${v.model}) has a supply of ${F(s.hi, 'V', 3)}, more than its limit of ${F(rate.v, 'V', 3)}.`, 'Lower the supply or choose another op-amp.', [p.id]); }
       }
       if (/^(BAT|VS|VCC|BV)$/.test(p.t)) { const i = stat(k => I(0, k)); if (i.max > 100) add('warn', `${p.id} delivers ${F(i.max, 'A', 3)}. This looks like a short circuit.`, 'Follow the wires from its + pin to the − pin. There should be a load on the way.', [p.id]); }
+      if (p.t === 'UNO') {
+        const b = r.boards[p.id], nm = n => n >= 14 ? 'A' + (n - 14) : 'pin ' + n, used = n => cnt[N.net[p.id][CB.unoTerm(n)]] > 1;
+        for (let k = 2; k < 20; k++) { if (!(cnt[N.net[p.id][k]] > 1)) continue; const n = k < 8 ? 'A' + (k - 2) : 'Pin ' + (k - 6), i = stat(q => I(k, q)), u = stat(q => V(k, q) - V(1, q)); if (i.max > 0.04) add('warn', `${n} of ${p.id} carries ${F(i.max, 'A', 3)}. An Uno pin allows 40 mA, and 20 mA is a safe value.`, 'Use a larger series resistor. For motors, relays and lamps, let the pin drive a transistor.', [p.id]); if (u.hi > 5.6 || u.lo < -0.6) add('warn', `${n} of ${p.id} sees ${F(u.hi > 5.6 ? u.hi : u.lo, 'V', 3)}. The limits are 0 V and 5 V.`, 'Reduce the voltage with a divider before it reaches the board.', [p.id]); }
+        const i5 = stat(q => -I(0, q)); if (i5.hi > 0.5) add('warn', `The 5V pin of ${p.id} delivers ${F(i5.hi, 'A', 3)}, but USB allows about 0.5 A.`, 'Give motors and servos their own supply, and connect the grounds.', [p.id]);
+        for (const n of b.read) if (!used(n) && b.pins[CB.unoTerm(n)].mode !== 2) add('warn', `The sketch reads ${nm(n)}, but nothing is connected to it.`, 'Connect the sensor, or correct the pin number in the sketch.', [p.id]);
+        for (const n of b.wrote) { if (!used(n) && n !== 13) add('tip', `The sketch switches ${nm(n)}, but nothing is connected to it.`, 'Check the pin number.', [p.id]); if (b.pins[CB.unoTerm(n)].mode !== 1) add('warn', `The sketch writes to ${nm(n)}, which is not set as an output.`, `Add pinMode(${n >= 14 ? nm(n) : n}, OUTPUT); to setup().`, [p.id]); }
+        if (b.noPwm) add('tip', `Pin ${b.noPwm} of an Uno has no PWM, so analogWrite() only switches it on or off.`, 'Use one of the pins marked with ~: 3, 5, 6, 9, 10 or 11.', [p.id]);
+        if (b.noBegin) add('warn', 'The sketch prints, but Serial has not been started.', 'Add Serial.begin(9600); to setup().', [p.id]);
+      }
       if (p.t === 'RELAY') { const i = stat(k => I(0, k)), q = CB.parse(v.pull); if (i.max > 1e-4 && i.max < q) add('warn', `${p.id} never switches: its coil gets ${F(i.max, 'A', 3)} and needs ${F(q, 'A', 3)}.`, 'Raise the coil voltage or choose a relay with a more sensitive coil.', [p.id]); }
     }
     if (mode === 'tran' && !CB.signals(c).length) add('tip', 'There is nothing to plot.', 'Place a voltage probe (key B) on a wire.');

@@ -16,7 +16,7 @@
     label() { const b = this.el.querySelector('.pp'); if (b) b.textContent = this.on ? 'Pause' : 'Play'; }
     put(at, v) { const [id, k] = at.split('.'); this.c.parts.find(p => p.id === id).p[k] = typeof v === 'boolean' ? v : String(v); }
     calc() {
-      const d = this.d, L = [...this.el.querySelectorAll('.knobs label')]; (d.knobs || []).forEach((k, i) => { const x = +L[i].querySelector('input').value, v = k.log ? +Math.pow(10, x).toPrecision(2) : x; for (const a of [].concat(k.at)) this.put(a, k.map ? k.map(v) : v); if (k.also) k.also(this, v); L[i].querySelector('output').textContent = k.unit ? CB.fmt(v, k.unit, 3) : String(+v.toPrecision(3)); });
+      let src = null; const d = this.d, L = [...this.el.querySelectorAll('.knobs label')]; (d.knobs || []).forEach((k, i) => { const x = +L[i].querySelector('input').value, v = k.log ? +Math.pow(10, x).toPrecision(2) : x; if (k.code) { const u = this.c.parts.find(p => p.t === 'UNO'); if (!this.src) this.src = u.p.code; src = k.code(src === null ? this.src : src, v); u.p.code = src; } for (const a of [].concat(k.at || [])) this.put(a, k.map ? k.map(v) : v); if (k.also) k.also(this, v); L[i].querySelector('output').textContent = k.unit ? CB.fmt(v, k.unit, 3) : String(+v.toPrecision(3)); });
       let R; try { R = CB.run(this.c, this.mode); } catch (e) { this.el.querySelector('.reads').textContent = e.message; return; } const r = this.r = R[0]; this.live = this.mode === 'ac' ? null : new CB.Live(this.c, r);
       const S = d.sig || CB.signals(this.c); this.col = {}; S.forEach((s, i) => { this.col[s] = CB.trace[i]; });
       if (this.plot) {

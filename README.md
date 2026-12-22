@@ -8,19 +8,20 @@ A free circuit simulator with lessons and labs for engineering students at the *
 
 | Page | What is there |
 | --- | --- |
-| [Lessons](https://saeedserwan.github.io/mechatronics/lessons.html) | 18 lessons with circuits that run on the page: electronics, telecommunications, mechatronics |
-| [Examples](https://saeedserwan.github.io/mechatronics/examples.html) | 41 ready circuits, from a voltage divider to a BPSK link, an H-bridge and a PID servo |
-| [Labs](https://saeedserwan.github.io/mechatronics/labs.html) | 10 guided labs. Each step is checked by simulating the student's own circuit |
+| [Lessons](https://saeedserwan.github.io/mechatronics/lessons.html) | 22 lessons with circuits that run on the page: electronics, telecommunications, mechatronics, Arduino |
+| [Examples](https://saeedserwan.github.io/mechatronics/examples.html) | 50 ready circuits, from a voltage divider to a BPSK link, an H-bridge and a PID servo |
+| [Labs](https://saeedserwan.github.io/mechatronics/labs.html) | 13 guided labs. Each step is checked by simulating the student's own circuit |
 | [Builder](https://saeedserwan.github.io/mechatronics/bench.html) | The free schematic editor and simulator |
 | [Guide](https://saeedserwan.github.io/mechatronics/guide.html) | How to use it, all parts, how the solver works |
 
 ## What the builder does
 
-- **Drawing:** 75 parts, real part numbers (2N2222, IRF540N, TL072 and others), wires that follow when parts move, rotate, mirror, undo, copy and paste, keyboard shortcuts, touch
+- **Drawing:** 77 parts, real part numbers (2N2222, IRF540N, TL072 and others), wires that follow when parts move, rotate, mirror, undo, copy and paste, keyboard shortcuts, touch
 - **Simulation:** DC operating point, time domain, frequency response (Bode), sweep of any value, comparison of several values
 - **Measuring:** voltage and current probes, expressions such as `V(out)/V(in)`, vertical and horizontal cursors, zoom, RMS, integral, rise time, overshoot, bandwidth, spectrum, THD
 - **Checking:** one button finds loose pins, short circuits, reversed LEDs, missing flyback diodes and overloaded parts
 - **On the schematic:** wire colours show voltage, moving dots show current, motors turn, LEDs and lamps light up
+- **Arduino:** an Uno runs real sketches inside the simulation, with a code editor, serial monitor, PWM, Servo and interrupts
 - **Engineering parts:** transistors, op-amps, 555, regulator, logic, flip-flops, counter, ADC, DAC, display, mixers, filters, transfer functions, transmission lines, AM, FM and data sources, noise, DC, stepper and servo motors, three-phase source, PID controllers, relays, sensors
 - **Sharing:** links, embedding in Moodle, PNG, SVG, CSV, SPICE netlist and a PDF lab report
 
@@ -46,6 +47,7 @@ node tests/run.js
 | `assets/js/parts.js` | Part symbols and values |
 | `assets/js/check.js` | The rules behind Check my circuit |
 | `assets/js/engine.js` | The solver |
+| `assets/js/sketch.js` | Translates and runs Arduino sketches |
 
 ## Author
 

@@ -35,7 +35,7 @@
       for (let j = 1; j < hits.length; j++) { join(hits[j][0], hits[j - 1][0]); segs.push({ w: i, a: hits[j - 1][0], b: hits[j][0], p: hits[j - 1][1], q: hits[j][1] }); }
     });
     const group = new Map(); for (const k of pts.keys()) group.set(k, find(k));
-    const by = {}; let gnd = null;
+    const by = Object.create(null); let gnd = null;
     for (const p of c.parts) {
       const d = CB.parts[p.t];
       if (d.ground) { if (gnd) join(pin[p.id][0], gnd); else gnd = pin[p.id][0]; }
@@ -43,7 +43,7 @@
     }
     const idx = new Map(), names = ['0']; if (gnd) idx.set(find(gnd), 0);
     for (const nm in by) { const r = find(by[nm]); if (!idx.has(r)) { idx.set(r, names.length); names.push(nm); } }
-    const alias = {}; for (const nm in by) alias[nm] = idx.get(find(by[nm]));
+    const alias = Object.create(null); for (const nm in by) alias[nm] = idx.get(find(by[nm]));
     let auto = 1; const id = k => { const r = find(k); if (!idx.has(r)) { while (names.includes('n' + auto)) auto++; idx.set(r, names.length); names.push('n' + auto); } return idx.get(r); };
     const net = {}; for (const p of c.parts) net[p.id] = pin[p.id].map(id);
     const wnet = c.wires.map(w => id(key(w[0], w[1])));
@@ -95,14 +95,15 @@
       let m; try { m = d.m(v); } catch (e) { if (e instanceof Err) throw new Err(p.id + ': ' + e.message, [p.id]); throw e; }
       const nn = nets.net[p.id].slice(); if (d.gnd) nn.push(0);
       if (m[0] === 'EXP') { const F = CB.formula(m[1].expr, nets, p.id); nn.push(...F.nets); m[1] = { expr: m[1].expr, ctrl: F.nets.length, fn: F.fn }; }
+      if (m[0] === 'UNO') { try { CB.compileSketch(m[1].code); } catch (e) { e.ids = [p.id]; e.sketch = p.id; throw e; } }
       els.push({ id: p.id, m: m[0], n: nn, p: m[1] });
     }
     return { els, nn: nets.names.length, nets };
   };
 
   /* ---------------------------------------------------------- expressions */
-  const FN = { abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10, sin: Math.sin, cos: Math.cos, min: Math.min, max: Math.max, integ: 1, deriv: 1 };
-  const SIG = { V: 'V', I: 'A', P: 'W', W: 'rad/s', TH: 'rad', T: 'N·m' };
+  const FN = { __proto__: null, abs: Math.abs, sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log10: Math.log10, sin: Math.sin, cos: Math.cos, min: Math.min, max: Math.max, integ: 1, deriv: 1 };
+  const SIG = { __proto__: null, V: 'V', I: 'A', P: 'W', W: 'rad/s', TH: 'rad', T: 'N·m' };
   CB.parseExpr = function (src) {
     const tok = src.match(/\d+\.?\d*(?:[eE][+-]?\d+)?[a-zA-Zµ]*|[A-Za-z_][\w~]*|[-+*/^(),]|\S/g) || []; let i = 0;
     const eat = t => { if (tok[i] !== t) throw new Err(`"${src}" is not complete: expected ${t}.`); i++; };
@@ -198,15 +199,17 @@
 
   function one(c, mode, nets, label) {
     const comp = CB.compile(c, nets), S = Object.assign(CB.newSim(), c.sim);
-    if (mode === 'dc') { const s = new CB.Sim(comp.els, comp.nn).op(), np = comp.els.reduce((a, e) => a + e.n.length, 0), C = new Float64Array(np); s.currents(C, 0); return new Result({ kind: 'dc', X: s.x.slice(), C, N: s.N, np, n: 1, sx: [0], d: s.els.map(e => e.d) }, comp, label); }
+    if (mode === 'dc') { if (comp.els.some(e => e.m === 'UNO')) throw new Err('An Arduino sketch runs over time. Choose the Time tab.'); const s = new CB.Sim(comp.els, comp.nn).op(), np = comp.els.reduce((a, e) => a + e.n.length, 0), C = new Float64Array(np); s.currents(C, 0); return new Result({ kind: 'dc', X: s.x.slice(), C, N: s.N, np, n: 1, sx: [0], d: s.els.map(e => e.d) }, comp, label); }
     if (mode === 'tran') {
       const stop = num(S.stop, 'Stop time'); if (stop <= 0) throw new Err('The stop time must be greater than zero.');
       let f = 0, td = Infinity; for (const e of comp.els) { if (e.m === 'V' || e.m === 'I') f = Math.max(f, CB.topFreq(e.p)); if (e.m === 'V3') f = Math.max(f, e.p.freq); if (e.m === 'SERVO') f = Math.max(f, 500); if (e.m === 'TLINE') td = Math.min(td, e.p.td); }
-      let dt = Math.min(stop / (comp.els.some(e => e.m === 'EXP') ? 5000 : 2000), f ? 1 / (40 * f) : Infinity, td / 8); if (String(S.step || '').trim()) dt = Math.min(num(S.step, 'Time step'), td / 2);
+      let dt = Math.min(stop / (comp.els.some(e => e.m === 'EXP') ? 5000 : 2000), f ? 1 / (40 * f) : Infinity, td / 8); for (const e of comp.els) if (e.m === 'UNO') { const u = CB.compileSketch(e.p.code).uses; if (u.has('analogWrite') || u.has('Servo') || u.has('tone')) dt = Math.min(dt, Math.max(stop / 20000, 1e-4)); }
+      if (String(S.step || '').trim()) dt = Math.min(num(S.step, 'Time step'), td / 2);
       let n = Math.ceil(stop / dt - 1e-6); const lim = 60000;
       if (n > lim) { if (stop / lim * f > 0.1 || stop / lim > td / 2) throw new Err(`The stop time is too long for a ${CB.fmt(f, 'Hz')} signal. Try ${CB.fmt(100 / f, 's')} or less.`); n = lim; }
       return new Result(new CB.Sim(comp.els, comp.nn).tran({ stop, points: Math.max(n, 10), zero: S.start !== 'dc' }), comp, label);
     }
+    if (comp.els.some(e => e.m === 'UNO')) throw new Err('An Arduino sketch runs over time. Choose the Time tab.');
     if (mode === 'ac') {
       const a = num(S.f0, 'Start frequency'), b = num(S.f1, 'End frequency'); if (!(a > 0 && b > a)) throw new Err('The end frequency must be higher than the start frequency, and both above zero.');
       if (!comp.els.some(e => (e.m === 'V' || e.m === 'I') && e.p.ac)) throw new Err('A frequency sweep needs a signal generator as the input.');
@@ -256,7 +259,7 @@
     const c = CB.blank(); if (!o || typeof o !== 'object') throw new Err('This file is not a circuit.');
     c.title = String(o.title || c.title).slice(0, 120); c.desc = String(o.desc || '').slice(0, 2000);
     const I = v => Math.max(-2000, Math.min(2000, Math.round(+v || 0))), seen = new Set();
-    for (const p of (o.parts || []).slice(0, 600)) { if (!Object.prototype.hasOwnProperty.call(CB.parts, p.t)) continue; const id = String(p.id).replace(/[^\w~]/g, '').slice(0, 24) || CB.nextId(c, p.t); if (seen.has(id)) continue; seen.add(id); const q = {}; for (const d of CB.parts[p.t].params) if (p.p && d.k in p.p) { const v = p.p[d.k]; if (d.type === 'select' && !d.opts.some(z => z[0] === v)) continue; if (d.type === 'preset' && v && !Object.prototype.hasOwnProperty.call(CB.parts[p.t].models, v)) continue; q[d.k] = typeof v === 'boolean' ? v : String(v).slice(0, 200); } c.parts.push({ id, t: p.t, x: I(p.x), y: I(p.y), r: I(p.r) & 3, f: p.f ? 1 : 0, p: q }); }
+    for (const p of (o.parts || []).slice(0, 600)) { if (!Object.prototype.hasOwnProperty.call(CB.parts, p.t)) continue; const id = String(p.id).replace(/[^\w~]/g, '').slice(0, 24) || CB.nextId(c, p.t); if (seen.has(id)) continue; seen.add(id); const q = {}; for (const d of CB.parts[p.t].params) if (p.p && d.k in p.p) { const v = p.p[d.k]; if (d.type === 'select' && !d.opts.some(z => z[0] === v)) continue; if (d.type === 'preset' && v && !Object.prototype.hasOwnProperty.call(CB.parts[p.t].models, v)) continue; q[d.k] = typeof v === 'boolean' ? v : String(v).slice(0, d.type === 'code' ? 16000 : 200); } c.parts.push({ id, t: p.t, x: I(p.x), y: I(p.y), r: I(p.r) & 3, f: p.f ? 1 : 0, p: q }); }
     c.wires = (o.wires || []).slice(0, 3000).map(w => [0, 1, 2, 3].map(k => I(w[k]))).filter(w => w[0] === w[2] || w[1] === w[3]);
     c.sig = (o.sig || []).map(s => String(s).slice(0, 120)).slice(0, 12); for (const k in c.sim) if (o.sim && k in o.sim) c.sim[k] = String(o.sim[k]).slice(0, 80);
     if (!['dc', 'tran', 'ac', 'sweep'].includes(c.sim.mode)) c.sim.mode = 'tran';

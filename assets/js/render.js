@@ -35,7 +35,7 @@
     }
     const B = CB.bbox(p), cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, nm = d.hideName ? '' : p.id, vl = d.label ? d.label(q) : '';
     const two = d.pins.length === 2, vert = two && (d.pins[0][0] === 0) !== ((p.r || 0) % 2 === 1), lab = d.lab;
-    if (lab === 'topright') s += T(cx + 4, B[1] + (p.t === 'T555' ? -8 : 6), nm, 'nm');
+    if (lab === 'topright') s += T(cx + 4, B[1] + (p.t === 'T555' || p.t === 'UNO' ? -8 : 6), nm, 'nm');
     else if (lab === 'src' && vert) { const x = p.f ? B[2] + 6 : B[0] - 6, an = p.f ? 'start' : 'end'; s += T(x, cy - 2, nm, 'nm', an) + T(x, cy + 11, vl, 'vl', an); }
     else if (lab === 'left' && (p.r || 0) % 2) s += T(cx, B[3] + 14, nm, 'nm', 'middle');
     else if (lab === 'left') s += T(B[0] - 6, cy + 4, nm, 'nm', 'end');
@@ -53,7 +53,7 @@
   };
   CB.bounds = function (c) {
     let b = [Infinity, Infinity, -Infinity, -Infinity]; const add = (x, y) => { b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; };
-    for (const p of c.parts) { const q = CB.bbox(p); add(q[0] - (CB.parts[p.t].lab === 'src' || CB.parts[p.t].lab === 'left' ? 66 : 14), q[1] - 14); add(q[2] + (CB.parts[p.t].net || CB.parts[p.t].note ? 4 : 44), q[3] + 16); for (const k of CB.pins(p)) add(k[0] * G, k[1] * G); }
+    for (const p of c.parts) { const q = CB.bbox(p); add(q[0] - (CB.parts[p.t].lab === 'src' || CB.parts[p.t].lab === 'left' ? 82 : 14), q[1] - 14); add(q[2] + (CB.parts[p.t].net || CB.parts[p.t].note ? 4 : 44), q[3] + 16); for (const k of CB.pins(p)) add(k[0] * G, k[1] * G); }
     for (const w of c.wires) { add(w[0] * G, w[1] * G); add(w[2] * G, w[3] * G); }
     return isFinite(b[0]) ? b : [-200, -150, 200, 150];
   };

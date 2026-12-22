@@ -16,10 +16,10 @@
     if (hist[hp] !== s) { hist = hist.slice(0, hp + 1); hist.push(s); if (hist.length > 200) hist.shift(); hp = hist.length - 1; }
     keepLast(); if (!keepRes) changed(); draw(); if (lab) guideStale();
   }
-  function go(d) { if (!hist[hp + d]) return; hp += d; c = JSON.parse(hist[hp]); sel.clear(); nets = CB.nets(c); changed(); $('title').value = c.title; settings(); draw(); props(); }
+  function go(d) { if (!hist[hp + d]) return; hp += d; c = JSON.parse(hist[hp]); sel.clear(); nets = CB.nets(c); changed(); $('title').value = c.title; settings(); draw(); props(); code(); }
   let auto = 0;
   function changed() { stale = true; live = null; badId = []; stop(); if (res && lastMs < 700) { clearTimeout(auto); auto = setTimeout(() => run(true), 140); } }
-  function load(o, keep) { c = o; sel.clear(); res = null; live = null; stop(); hist = []; hp = -1; nets = CB.nets(c); $('title').value = c.title; if (!keep) { lab = null; $('side-tabs').hidden = true; side = 'props'; } commit(true); settings(); props(); output(); own = false; fit(); }
+  function load(o, keep) { c = o; sel.clear(); res = null; live = null; stop(); dock = 'plot'; unoId = null; hist = []; hp = -1; nets = CB.nets(c); $('title').value = c.title; if (!keep) { lab = null; $('side-tabs').hidden = true; side = 'props'; } commit(true); settings(); props(); output(); own = false; fit(); }
 
   /* ------------------------------------------------------------- drawing */
   const wire = (w, k) => `<line class="w${k || ''}" x1="${w[0] * G}" y1="${w[1] * G}" x2="${w[2] * G}" y2="${w[3] * G}"/>`;
@@ -131,7 +131,8 @@
   function place() { own = true;
     const p = Object.assign({}, tool.p, { x: snap(mouse[0]), y: snap(mouse[1]), p: Object.assign({}, tool.p.p) }); p.id = CB.nextId(c, p.t); c.parts.push(p);
     const q = CB.pins(p); if (q.length === 2) { const i = c.wires.findIndex(w => CB.onWire(w, q[0][0], q[0][1]) && CB.onWire(w, q[1][0], q[1][1])); if (i >= 0) { const w = c.wires[i], [a, b] = q[0][0] + q[0][1] < q[1][0] + q[1][1] ? q : [q[1], q[0]]; c.wires.splice(i, 1, [w[0], w[1], ...a], [...b, w[2], w[3]]); } }   // dropped onto a wire: cut the wire
-    sel = new Set(['p:' + p.id]); side = 'props'; const again = shiftKey; keepSel(() => commit()); if (again) arm(p.t); else setTool('select'); props();
+    if (p.t === 'UNO') { unoId = p.id; c.sim.mode = 'tran'; if (c.sim.stop === '10m') c.sim.stop = '2'; settings(); }
+    sel = new Set(['p:' + p.id]); side = 'props'; const again = shiftKey; keepSel(() => commit()); if (p.t === 'UNO') code('code'); if (again) arm(p.t); else setTool('select'); props();
   }
   function turn(flip) {
     if (tool.k === 'place') { if (flip) tool.p.f ^= 1; else tool.p.r = (tool.p.r + 1) & 3; over(); return; }
@@ -140,7 +141,7 @@
     for (const p of ps) { if (flip) { p.x = 2 * cx - p.x; p.f = p.f ? 0 : 1; if (p.r & 1) p.r = (p.r + 2) & 3; } else { [p.x, p.y] = [cx - (p.y - cy), cy + (p.x - cx)]; p.r = ((p.r || 0) + 1) & 3; } }
     keepSel(() => commit());
   }
-  function del() { if (!sel.size) return; const ps = new Set([...sel].filter(q => q[0] === 'p').map(q => q.slice(2))), ws = new Set([...sel].filter(q => q[0] === 'w').map(q => +q.slice(2))); c.parts = c.parts.filter(p => !ps.has(p.id)); c.wires = c.wires.filter((w, i) => !ws.has(i)); sel.clear(); commit(); settings(); props(); }
+  function del() { if (!sel.size) return; const ps = new Set([...sel].filter(q => q[0] === 'p').map(q => q.slice(2))), ws = new Set([...sel].filter(q => q[0] === 'w').map(q => +q.slice(2))); c.parts = c.parts.filter(p => !ps.has(p.id)); c.wires = c.wires.filter((w, i) => !ws.has(i)); sel.clear(); commit(); settings(); props(); code(); }
   function copy() { const ps = [...sel].filter(q => q[0] === 'p').map(q => part(q.slice(2))); if (!ps.length) return; clip = JSON.stringify({ parts: ps, wires: [...sel].filter(q => q[0] === 'w').map(q => c.wires[+q.slice(2)]) }); }
   function paste() { if (!clip) return; const o = JSON.parse(clip); sel.clear(); for (const p of o.parts) { p.x += 3; p.y += 3; p.id = P[p.t].net && p.t === 'LABEL' ? labelId(p.id.replace(/~\d+$/, '')) : CB.nextId(c, p.t); c.parts.push(p); sel.add('p:' + p.id); } for (const w of o.wires) c.wires.push(w.map(v => v + 3)); clip = JSON.stringify(o); keepSel(() => commit()); props(); }
   const labelId = (nm, self) => { let id = nm, k = 2; while (c.parts.some(p => p !== self && p.id === id)) id = nm + '~' + k++; return id; };
@@ -183,6 +184,7 @@
     for (const q of d.params) {
       if (q.when && !q.when(v)) continue; const x = v[q.k];
       if (q.type === 'select') s += `<label class="f"><span>${q.label}</span><select data-k="${q.k}">${q.opts.map(o => `<option value="${o[0]}"${o[0] === x ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
+      else if (q.type === 'code') s += '<p class="dim">The sketch runs inside the simulation. Pins marked with ~ can do PWM. Pins 0 and 1 are reserved for Serial.</p><button class="run" id="open-code">Open the sketch</button>';
       else if (q.type === 'preset') s += `<label class="f"><span>${q.label}</span><select data-m="1"><option value="">Generic, my own values</option>${Object.keys(d.models).map(m => `<option${m === x ? ' selected' : ''}>${m}</option>`).join('')}</select>${d.models[x] ? `<small>${esc(d.models[x].note)}. ${limits(d.models[x].rate)}</small>` : ''}</label>`;
       else if (q.type === 'bool') s += `<label class="f chk"><input type="checkbox" data-k="${q.k}"${x === true || x === 'true' ? ' checked' : ''}><span>${q.label}</span></label>`;
       else if (q.type === 'text') s += `<label class="f"><span>${q.label}</span><input data-k="${q.k}" value="${esc(x)}" spellcheck="false" autocomplete="off">${q.tip ? `<small>${q.tip}</small>` : ''}</label>`;
@@ -190,6 +192,7 @@
     }
     s += `<div id="meas"></div>`; if (d.m) s += `<div class="row"><button data-a="i">Plot current</button>${d.pins.length === 2 ? '<button data-a="p">Plot power</button>' : ''}${p.t === 'MOTOR' ? '<button data-a="w">Plot speed</button>' : ''}</div>`;
     E.innerHTML = s; meas();
+    if ($('open-code')) $('open-code').onclick = () => { unoId = p.id; code('code'); };
     const ms = E.querySelector('[data-m]'); if (ms) ms.onchange = () => { CB.setModel(p, ms.value); keepSel(() => commit()); props(); };
     const set = (k, val, soft) => { p.p[k] = val; if (p.p.model && k in d.models[p.p.model].set) { p.p.model = ''; if (ms) ms.value = ''; } if (soft) { nets = CB.nets(c); keepLast(); changed(); draw(); } else keepSel(() => commit()); };
     if ($('nm')) $('nm').onchange = e => rename(p, e.target.value);
@@ -224,10 +227,24 @@
     $('set').querySelectorAll('[data-v]').forEach(i => { i.onchange = () => { const [a, b] = i.value.split('|'); S[i.dataset.v + 'id'] = a || ''; S[i.dataset.v + 'k'] = b || ''; const p = part(a); if (p && i.dataset.v === 'p' && !S.pv) { const x = CB.parse(CB.vals(p)[b]); S.pv = x ? [x / 2, x, x * 2].map(CB.short).join(' ') : '0 1 2'; } if (p && i.dataset.v === 's') { const x = CB.parse(CB.vals(p)[b]); S.s0 = '0'; S.s1 = CB.short(x > 0 ? x * 2 : 10); } commit(true); settings(); if (res) run(true); }; });
   }
   function run(soft) {
-    clearTimeout(auto); const t = performance.now(), pos = play.f; stop();
+    clearTimeout(auto); flush(); if (editor) editor.mark(0); const t = performance.now(), pos = play.f; stop();
     try { nets = CB.nets(c); res = CB.run(c); $('error').hidden = true; badId = []; lastMs = performance.now() - t; stale = false; live = res[0].kind === 'ac' ? null : new CB.Live(c, res[0]); play.f = soft && res[0].kind === 'tran' ? pos : 1; }
-    catch (e) { if (!(e instanceof CB.CircuitError)) console.error(e); res = res && soft ? res : null; live = null; badId = e.ids || []; $('error').textContent = e instanceof CB.CircuitError ? e.message : 'Something went wrong in this run: ' + e.message; $('error').hidden = false; output(); draw(); return; }
+    catch (e) { if (!(e instanceof CB.CircuitError)) console.error(e); res = res && soft ? res : null; live = null; badId = e.ids || []; $('error').textContent = e instanceof CB.CircuitError ? e.message : 'Something went wrong in this run: ' + e.message; $('error').hidden = false; if (e.sketch) { unoId = e.sketch; code('code'); editor.mark(e.line || 0); } output(); draw(); return; }
     output(); draw(); meas(); if (live && res[0].kind === 'dc') tickDC();
+  }
+  /* ------------------------------------------------- sketch and serial */
+  let dock = 'plot', editor = null, unoId = null, codeT = 0;
+  const unos = () => c.parts.filter(p => p.t === 'UNO'), uno = () => { const a = unos(); return a.find(p => p.id === unoId) || a[0]; };
+  function code(open) {
+    const u = uno(); $('dock').hidden = !u; if (!u) dock = 'plot'; else if (open) dock = open; const on = dock === 'code'; $('dock').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.d === dock)); $('codev').hidden = !on; document.querySelector('.sim-out').classList.toggle('coding', on); if (!on) return; unoId = u.id;
+    if (!editor) editor = new CB.Editor($('edit'), v => { const q = uno(); if (!q) return; q.p.code = v; stale = true; clearTimeout(codeT); codeT = setTimeout(() => { codeT = 0; commit(true); }, 500); }); editor.set(CB.vals(u).code); serial();
+  }
+  const flush = () => { if (codeT) { clearTimeout(codeT); codeT = 0; commit(true); } };
+  function serial() {
+    if (dock !== 'code') return; const E = $('serial'), b = res && res[0].boards && uno() && res[0].boards[uno().id]; if (!b) { E.innerHTML = '<p>Press Run. Everything the sketch prints appears here.</p>'; return; }
+    if (b.noBegin) { E.innerHTML = '<p>The sketch prints, but Serial has not been started. Add <b>Serial.begin(9600);</b> to setup().</p>'; return; } if (!b.log.length) { E.innerHTML = '<p>The sketch has not printed anything. Use Serial.println( ).</p>'; return; }
+    const t = res[0].t[frameIndex()], L = []; let cur = null; for (const [at, q0] of b.log) { if (at > t + 1e-3) break; q0.split('\n').forEach((q, i) => { if (i) { L.push(cur || [at, '']); cur = null; } if (q) cur = cur ? [cur[0], cur[1] + q] : [at, q]; }); } if (cur) L.push(cur);
+    const h = L.slice(-300).map(q => `<div><span>${q[0].toFixed(3)} s</span>${esc(q[1])}</div>`).join(''), key = h.length + '|' + L.length; if (E.dataset.h !== key) { E.innerHTML = h || '<p>Nothing printed yet at this time.</p>'; E.dataset.h = key; E.scrollTop = E.scrollHeight; }
   }
   let ready = false, own = false;                          // own: the person has moved or zoomed the sheet, or started drawing
   function traces() {
@@ -240,6 +257,7 @@
     })); return { out, errs, ac, spec };
   }
   function output() {
+    $('serial').dataset.h = ''; code();
     const r = res && res[0]; $('play').hidden = !(r && r.kind === 'tran'); $('view').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (c.sim.view || 'time')));
     if (!r) { $('plot').hidden = true; $('add').hidden = true; $('read').innerHTML = $('error').hidden ? `<p class="start">Press <b>Run</b> to simulate. ${CB.signals(c).length ? '' : 'Place a voltage probe on a wire to choose what to plot.'}</p>` : ''; return; }
     if (r.kind === 'dc') {
@@ -273,7 +291,7 @@
   function addSignal(s) { s = s.trim(); try { CB.parseExpr(s); if (res) res[0].get(s); } catch (e) { note(e.message); return false; } if (!CB.signals(c).includes(s)) { c.sig.push(s); commit(true); } if (!res || res[0].kind === 'dc') { if (c.sim.mode === 'dc') { c.sim.mode = 'tran'; settings(); } run(); } else { output(); draw(); } return true; }
 
   /* ------------------------------------------------------------ playback */
-  function time() { const r = res && res[0]; if (!r || r.kind !== 'tran') return; $('p-t').value = Math.round(play.f * 1000); $('p-v').textContent = CB.fmt(r.t[frameIndex()], 's'); }
+  function time() { const r = res && res[0]; if (!r || r.kind !== 'tran') return; serial(); $('p-t').value = Math.round(play.f * 1000); $('p-v').textContent = CB.fmt(r.t[frameIndex()], 's'); }
   function stop() { play.on = false; $('p-go').textContent = 'Play'; $('p-go').setAttribute('aria-label', 'Play'); }
   function start() { if (!live) { run(true); if (!live) return; } if (play.f >= 0.999) play.f = 0; play.on = true; play.last = 0; $('p-go').textContent = 'Pause'; $('p-go').setAttribute('aria-label', 'Pause'); requestAnimationFrame(frame); }
   function frame(t) {
@@ -283,7 +301,7 @@
   let dcT = 0; function tickDC(t) { if (!live || res[0].kind !== 'dc' || matchMedia('(prefers-reduced-motion: reduce)').matches) return; if (t && !document.hidden) { $('g-flow').innerHTML = live.dots(0, dcT ? Math.min(0.05, (t - dcT) / 1000) : 0); } dcT = t || 0; cancelAnimationFrame(tickDC.id); tickDC.id = requestAnimationFrame(tickDC); }
 
   /* ---------------------------------------------------------------- labs */
-  function openLab(L) { lab = L; const e = CB.examples.find(q => q.id === L.ex), saved = store.get('cb:lab:' + L.id) || {}; load(saved.c ? CB.clean(saved.c) : Object.assign(e.make(), { title: 'Lab: ' + L.title }), true); lab.done = saved.done || []; lab.tries = saved.tries || []; lab.t0 = saved.t0 || Date.now(); $('side-tabs').hidden = false; side = 'guide'; guide(); props(); document.title = L.title + ' · UTB Circuit Bench'; }
+  function openLab(L) { lab = L; const e = CB.examples.find(q => q.id === L.ex), saved = store.get('cb:lab:' + L.id) || {}; const c0 = Object.assign(e.make(), { title: 'Lab: ' + L.title }); if (L.init) L.init(c0); load(saved.c ? CB.clean(saved.c) : c0, true); if (unos().length) code('code'); lab.done = saved.done || []; lab.tries = saved.tries || []; lab.t0 = saved.t0 || Date.now(); $('side-tabs').hidden = false; side = 'guide'; guide(); props(); document.title = L.title + ' · UTB Circuit Bench'; }
   const saveLab = () => store.set('cb:lab:' + lab.id, { done: lab.done, tries: lab.tries, t0: lab.t0, c });
   function guideStale() { saveLab(); }
   function guide(msg) {
@@ -294,7 +312,7 @@
       return `<li class="${D[i] ? 'ok' : open ? 'cur' : 'later'}"><p>${s.t}</p>${D[i] ? (s.q ? `<p class="fb ok">${esc(s.q.ask)} = ${esc(D[i])}</p>` : `<p class="fb ok">${esc(s.do.yes)}</p>`) : open ? (s.q ? `<form data-q="${i}"><label>${esc(s.q.ask)} <span class="unit"><input name="a" autocomplete="off" spellcheck="false"><b>${s.q.unit}</b></span></label><button>Check</button></form>` : `<button data-d="${i}">Check my circuit</button>`) + m + `<details><summary>Hint</summary><p>${s.hint}</p></details>` : ''}</li>`; }).join('')}</ol>${all ? `<div class="fin"><h3>Lab complete</h3><p>All ${n} steps are done. <a href="labs.html">Choose another lab</a></p></div>` : ''}<button class="rep" id="lab-rep">Make a lab report</button><button class="link" id="lab-reset">Start this lab again</button>`;
     $('guide').querySelectorAll('form').forEach(f => { f.onsubmit = e => { e.preventDefault(); const i = +f.dataset.q, s = L.steps[i], txt = f.a.value.trim(), v = CB.parse(txt); if (!isFinite(v)) return guide({ i, s: 'Type a number, for example 1.5 or 20m.' }); let w = s.q.ans; try { if (typeof w === 'function') w = w(CB.probe(c)); } catch (x) { return guide({ i, s: x.message }); }
       const ok = Math.abs(v - w) <= Math.abs(w) * s.q.tol + 1e-15; if (ok) { L.done[i] = CB.fmt(v, s.q.unit); saveLab(); guide(); } else { const r = v / w; guide({ i, s: Math.abs(v + w) <= Math.abs(w) * s.q.tol ? 'The size is right. Check the sign.' : [1e3, 1e-3, 1e6, 1e-6].some(q => Math.abs(r / q - 1) < 0.05) ? 'The digits are right. Check the prefix: m, k, u or n.' : 'Not this value. Try again or open the hint.' }); $('guide').querySelector('input').value = txt; } }; });
-    $('guide').querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { const i = +b.dataset.d, s = L.steps[i]; let ok = false, t = s.do.no; try { ok = s.do.test(CB.probe(c)); } catch (x) { t = x.message; } if (ok) { L.done[i] = true; saveLab(); guide(); } else guide({ i, s: t }); }; });
+    $('guide').querySelectorAll('[data-d]').forEach(b => { b.onclick = () => { const i = +b.dataset.d, s = L.steps[i]; let ok = false, t = s.do.no; flush(); try { ok = s.do.test(CB.probe(c)); } catch (x) { t = x.message; } if (ok) { L.done[i] = true; saveLab(); guide(); } else guide({ i, s: t }); }; });
     $('lab-rep').onclick = reportDlg;
     $('lab-reset').onclick = () => { try { localStorage.removeItem('cb:lab:' + L.id); } catch (e) { /* storage off */ } openLab(L); };
   }
@@ -332,7 +350,7 @@
       <h1>${esc(lab ? lab.title : c.title)}</h1><table class="who"><tr><th>Name</th><td>${esc(q.name)}</td><th>Student ID</th><td>${esc(q.sid)}</td></tr><tr><th>Course</th><td>${esc(q.course)}</td><th>Date</th><td>${date}</td></tr></table>
       ${lab ? `<h2>Aim</h2><p>${esc(lab.goal)}</p><h2>Tasks and answers</h2><table class="grid"><tr><th></th><th>Task</th><th>Answer</th><th>Attempts</th></tr>${lab.steps.map(step).join('')}</table>` : c.desc ? `<p>${esc(c.desc)}</p>` : ''}
       <section><h2>Circuit</h2>${CB.picture(c)}</section>${res ? `<section><h2>Results</h2>${P2 ? `<img class="plot" src="${plot.png(760, 320).toDataURL()}">` : ''}<div class="read">${$('read').innerHTML.replace(/<button[^>]*>.*?<\/button>/g, '')}</div></section>` : ''}
-      <section><h2>Parts</h2><table class="grid"><tr><th>Quantity</th><th>Part</th><th>Value</th><th>Names</th></tr>${Object.entries(parts).map(([k, v]) => { const [a, b] = k.split('|'); return `<tr><td>${v.length}</td><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(v.join(', '))}</td></tr>`; }).join('')}</table></section>${q.text ? `<section><h2>${lab ? 'Conclusion' : 'Remarks'}</h2><p>${esc(q.text)}</p></section>` : ''}</body></html>`;
+      ${unos().map(u => `<section><h2>Sketch of ${esc(u.id)}</h2><pre>${CB.highlight(CB.vals(u).code)}</pre></section>`).join('')}<section><h2>Parts</h2><table class="grid"><tr><th>Quantity</th><th>Part</th><th>Value</th><th>Names</th></tr>${Object.entries(parts).map(([k, v]) => { const [a, b] = k.split('|'); return `<tr><td>${v.length}</td><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(v.join(', '))}</td></tr>`; }).join('')}</table></section>${q.text ? `<section><h2>${lab ? 'Conclusion' : 'Remarks'}</h2><p>${esc(q.text)}</p></section>` : ''}</body></html>`;
     f.onload = () => { CB.lastReport = f.contentDocument; f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 120000); };
   }
   async function embed() { const h = `<iframe src="${location.href.split(/[?#]/)[0]}?embed#c=${await CB.toLink(c)}" width="100%" height="620" style="border:1px solid #d9d9dd" title="${esc(c.title)}"></iframe>`; dialog(`<h2>Embed this circuit</h2><p>Paste this code into a Moodle page or any website. Students can change values and run it there.</p><textarea id="lnk" rows="6" readonly aria-label="Embed code">${esc(h)}</textarea><p><button id="cp" class="run">Copy code</button></p>`); $('cp').onclick = async () => { try { await navigator.clipboard.writeText(h); } catch (e) { $('lnk').select(); document.execCommand('copy'); } $('cp').textContent = 'Copied'; }; }
@@ -364,7 +382,8 @@
   $('t-select').onclick = () => setTool('select'); $('t-wire').onclick = () => setTool('wire'); $('t-probe').onclick = () => arm('PROBE'); $('t-iprobe').onclick = () => setTool('iprobe');
   $('b-undo').onclick = () => go(-1); $('b-redo').onclick = () => go(1); $('b-rot').onclick = () => turn(false); $('b-flip').onclick = () => turn(true); $('b-del').onclick = del; $('b-in').onclick = () => zoom(1.25); $('b-out').onclick = () => zoom(0.8); $('b-fit').onclick = () => { own = false; fit(); };
   $('modes').onclick = e => { const m = e.target.dataset.m; if (!m) return; c.sim.mode = m; res = null; live = null; $('error').hidden = true; stop(); commit(true); settings(); if (m === 'sweep' && !c.sim.sid) output(); else run(); };
-  $('b-check').onclick = check; const cur = m => { if (plot) plot.mode = m; curMode = m; $('c-x').classList.toggle('on', m === 'x'); $('c-y').classList.toggle('on', m === 'y'); }; $('c-x').onclick = () => cur('x'); $('c-y').onclick = () => { cur('y'); note('Click the plot at two heights.'); };
+  $('dock').onclick = e => { if (e.target.dataset.d) { code(e.target.dataset.d); if (plot) requestAnimationFrame(() => plot.draw()); } };
+  $('b-check').onclick = () => { flush(); check(); }; const cur = m => { if (plot) plot.mode = m; curMode = m; $('c-x').classList.toggle('on', m === 'x'); $('c-y').classList.toggle('on', m === 'y'); }; $('c-x').onclick = () => cur('x'); $('c-y').onclick = () => { cur('y'); note('Click the plot at two heights.'); };
   $('c-clear').onclick = () => { if (!plot) return; plot.a = plot.b = null; plot.hc = [null, null]; plot.draw(); rows(plot.tr, [], true); }; $('c-more').onclick = () => { more = !more; $('c-more').setAttribute('aria-pressed', more); $('c-more').classList.toggle('on', more); if (plot && res) rows(plot.tr, [], true); };
   $('run').onclick = () => run(); $('p-go').onclick = () => play.on ? stop() : start(); $('p-t').oninput = e => { stop(); play.f = e.target.value / 1000; if (!live && res) { live = null; } draw(); time(); meas(); if (plot && c.sim.view !== 'spec') { plot.a = res[0].t[frameIndex()]; plot.draw(); rows(plot.tr, [], true); } };
   $('view').onclick = e => { if (!e.target.dataset.v) return; c.sim.view = e.target.dataset.v; commit(true); output(); }; $('add').onsubmit = e => { e.preventDefault(); if ($('expr').value.trim() && addSignal($('expr').value)) $('expr').value = ''; };

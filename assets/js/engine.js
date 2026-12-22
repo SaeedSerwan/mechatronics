@@ -188,9 +188,9 @@
     CMP: { pins: 3, x: 1, d: 0, stamp(s, e) { vout(s, e, 2, 3); s.A(e, 3, 3, -50); s.B(e, 3, e.d ? e.p.vp : e.p.vn); },
       event(s, e) { const v = s.v(e, 0) - s.v(e, 1); return v > (e.d ? -e.p.hys / 2 : e.p.hys / 2) ? 1 : 0; } },
     SW: { pins: 2, stamp(s, e) {
-      let on = e.p.on; if (e.p.at > 0 && s.ts >= e.p.at && !(e.p.back > 0 && s.ts >= e.p.back)) on = !on;
+      let on = e.p.on, t = s.ts; if (e.p.per > 0 && t >= e.p.at) t = e.p.at + (t - e.p.at) % e.p.per; if (e.p.at > 0 && t >= e.p.at && !(e.p.back > 0 && t >= e.p.back)) on = !on;
       G(s, e, 0, 1, on ? 1 / 0.01 : 1e-10);
-    }, edge: (p, t) => p.at > t * (1 + 1e-9) ? p.at : p.back > t * (1 + 1e-9) ? p.back : Infinity },
+    }, edge: (p, t) => { if (p.per > 0 && t >= p.at) { const k = Math.floor((t - p.at) / p.per + 1e-6), b = p.back + k * p.per; return b > t * (1 + 1e-9) ? b : p.at + (k + 1) * p.per; } return p.at > t * (1 + 1e-9) ? p.at : p.back > t * (1 + 1e-9) ? p.back : Infinity; } },
     MSW: { pins: p => 1 + p.ways, stamp(s, e) {                         // common, then the contacts
       let k = e.p.pos; if (e.p.at > 0 && s.ts >= e.p.at) k = k % e.p.ways + 1; for (let j = 1; j <= e.p.ways; j++) G(s, e, 0, j, j === k ? 100 : 1e-10);
     }, edge: (p, t) => p.at > t * (1 + 1e-9) ? p.at : Infinity },
@@ -441,7 +441,7 @@
     }
     flip(commit) {                                                     // do any switching parts want to change state?
       let ch = false;
-      for (const e of this.ev) { const m = e.mem.slice(), d = e.m.event(this, e); if (d !== e.d) { ch = true; if (commit) { e.d = d; if (e.m.commit) e.m.commit(this, e); } } if (!commit) e.mem = m; }
+      for (const e of this.ev) { const m = e.mem.slice(), d = e.m.event(this, e); if (d !== e.d) { ch = true; if (commit) { const old = e.d; e.d = d; if (e.m.commit) e.m.commit(this, e, old); } } if (!commit) e.mem = m; }
       return ch;
     }
     /** currents into every pin at the present solution */
@@ -488,7 +488,9 @@
       const T = new Float64Array(n + 1), X = new Float64Array((n + 1) * this.N), C = new Float32Array((n + 1) * np);
       const xs = new Float64Array(this.N);
       const edges = this.els.filter(e => e.m.src || e.m.edge);
-      const next = t => { let m = Infinity; for (const e of edges) { const k = e.m.edge ? e.m.edge(e.p, t) : nextEdge(e.p, t); if (k < m) m = k; } return m; };
+      const next = t => { let m = Infinity; for (const e of edges) { const k = e.m.edge ? e.m.edge(e.p, t, e) : nextEdge(e.p, t); if (k < m) { m = k; quiet = !!(e.board && e.board.own); } } return m; };
+      const mcu = this.els.filter(e => e.m.tick); let quiet = false;                                   // quiet: only a sketch wakes up, no voltage jumps
+      const think = t => { let ch = false; for (const e of mcu) if (e.m.tick(this, e, t)) ch = true; return ch; }; for (const e of mcu) e.m.boot(this, e, dt);
       const accept = t => { this.q0.set(this.q); this.qd.set(this.qn); xs.set(this.x); this.t = t; for (const e of this.els) if (e.m.accept) e.m.accept(this, e); };
       const buf = new Float64Array(np);
       const record = k => { T[k] = k * dt; X.set(this.x, k * this.N); this.currents(buf, 0); C.set(buf, k * np); };
@@ -512,7 +514,8 @@
         return u;
       };
       xs.set(this.x); let t = restart(0); this.ts = this.t; for (const e of this.els) if (e.m.accept) { if (opts.zero) e.hist = [[-1e9, 0, 0], [0, 0, 0]]; e.m.accept(this, e); }
-      record(0); let bp = next(0), h = dt, count = 0;
+      if (mcu.length) { think(0); t = restart(0); }
+      record(0); let bp = next(t), h = dt, count = 0;
       for (let k = 1; k <= n; k++) {
         const goal = k * dt; h = Math.max(h, dt / 8);
         while (t < goal - 1e-9 * dt) {
@@ -531,16 +534,18 @@
             }
             if (this.ev.length && this.flip(false)) {
               if (!small) { this.x.set(xs); h = Math.max(floor, hh / 4); continue; }
-              accept(to); this.flip(true); t = restart(to); if (to === bp) bp = next(bp); h = dt / 16;
+              accept(to); this.flip(true); if (mcu.length) think(to); t = restart(to); if (to === bp || mcu.length) bp = next(t); h = dt / 16;
               if (t >= goal) t = goal; continue;
             }
             accept(to); t = to; h = Math.min(dt, hh * 2);
+            if (mcu.length) { const hit = land && t === bp && !quiet, ch = think(t); if (ch || hit) { t = restart(t); h = dt / 4; } bp = next(t); if (t >= goal) t = goal; continue; }
           }
-          if (land) { t = restart(bp); bp = next(bp); if (t >= goal) t = goal; h = dt / 4; }
+          if (land) { if (mcu.length) think(bp); t = restart(bp); bp = next(bp); if (t >= goal) t = goal; h = dt / 4; }
         }
-        t = goal; this.t = this.ts = goal; if (bp <= t) bp = next(t); record(k);
+        t = goal; this.t = goal; this.ts = goal + 1e-7 * dt; /* just after an edge that falls on this instant */ if (bp <= t && !mcu.length) bp = next(t); record(k);
       }
-      return { kind: 'tran', t: T, X, C, N: this.N, np, n: n + 1, dt, ms: Date.now() - t0 };
+      const boards = {}; for (const e of mcu) boards[e.id] = e.board;
+      return { boards, kind: 'tran', t: T, X, C, N: this.N, np, n: n + 1, dt, ms: Date.now() - t0 };
     }
     relim(e) { e.lim = e.lim.map(() => 0); if (e.np >= 2) { const v = this.v(e, 0) - this.v(e, 1); if (e.m === M.D) e.lim = [v, -v, 0, 0]; if (e.m === M.BRIDGE) e.lim = [this.v(e, 0) - this.v(e, 2), this.v(e, 1) - this.v(e, 2), this.v(e, 3) - this.v(e, 0), this.v(e, 3) - this.v(e, 1)]; if (e.m === M.BJT) { const s = e.p.pnp ? -1 : 1; e.lim = [s * (this.v(e, 1) - this.v(e, 2)), s * (this.v(e, 1) - this.v(e, 0)), s * (this.v(e, 0) - this.v(e, 2)), 0]; } if (e.m === M.MOS) { const d = e.p.pmos ? this.v(e, 0) - this.v(e, 2) : this.v(e, 2) - this.v(e, 0); e.lim = [d, 0, -d, 0]; } } }
 

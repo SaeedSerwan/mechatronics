@@ -21,3 +21,4 @@ button { cursor: pointer; }
 .sch .in, .sch .tag { stroke: none; } .sch .nm { font-weight: 600; } .sch .vl { fill: var(--mid); } .sch .in { font-size: 10px; } .sch .in.big { font-size: 13px; font-weight: 600; } .sch .in.it { font-style: italic; font-size: 12px; } .sch .note { fill: var(--mid); font-size: 12.5px; }
 .sch .probe path { stroke: var(--c, #d32147); stroke-width: 1.4; } .sch .probe circle, .sch .probe rect { fill: var(--c, #d32147); stroke: none; } .sch .probe text { fill: #fff; font-weight: 600; font-size: 11px; }
 .sch .label path { fill: #fff; stroke-width: 1.2; } .sch .label text { font-size: 11px; font-weight: 500; }
+i.kw { color: #a81535; font-style: normal; font-weight: 600; } i.fn { color: #1b5fae; font-style: normal; } i.nu { color: #8a5a00; font-style: normal; } i.st { color: #117a4b; font-style: normal; } i.cm { color: #6d6d73; font-style: italic; }
